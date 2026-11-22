@@ -52,6 +52,9 @@ global.fetch = async (url, opts = {}) => {
     const body = opts.body ? JSON.parse(opts.body).data : null;
     if (mock.down.lalamove && method === 'POST') return J(503, { errors: [{ id: 'ERR_SERVICE_UNAVAILABLE', message: 'Lalamove is not available (mock)' }] });
     if (method === 'POST' && u.pathname === '/v3/quotations') {
+      // like the real Lalamove: coordinates are strings with at most 15 decimals
+      const bad = (body?.stops || []).findIndex((s) => ['lat', 'lng'].some((k) => typeof s?.coordinates?.[k] !== 'string' || ((s.coordinates[k].split('.')[1] || '').length > 15)));
+      if (bad >= 0) return J(422, { errors: [{ id: 'ERR_INVALID_FIELD', message: `/data/stops/${bad}/coordinates/lat` }] });
       const [a, b] = body.stops.map((s) => ({ lat: +s.coordinates.lat, lng: +s.coordinates.lng }));
       const km = distanceKm(a, b) * 1.3;
       if (km > 80) return J(422, { errors: [{ id: 'ERR_OUT_OF_SERVICE_AREA' }] });

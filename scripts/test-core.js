@@ -235,6 +235,14 @@ const { PDFDocument } = require('pdf-lib');
     console.log('✓ Ordering ahead while closed (next opening time)');
   }
 
+  // ---- coordinates sent to Lalamove (at most 15 decimals; a dragged map pin can give 16) ----
+  {
+    const { coord } = require('../lib/lalamove');
+    assert.strictEqual(coord(3.2505349887199704), '3.250535'); assert.strictEqual(coord('101.68691234567891'), '101.686912');
+    assert.strictEqual(coord(3.2), '3.2'); assert.strictEqual(coord('3.15'), '3.15');
+    console.log('✓ Coordinates rounded to 6 decimals for Lalamove');
+  }
+
   // ---- advance delivery times ----
   {
     const { deliverySlots } = require('../lib/util');

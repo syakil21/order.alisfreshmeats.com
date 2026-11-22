@@ -71,6 +71,12 @@ const HOME = { lat: 3.2080, lng: 101.6370, text: '12 Jalan Kepong Baru, 52100 Ku
   ok(alerts.some((a) => a.tag === `staff-${o2.no}-print` && /sticker did not print/.test(a.title)), `staff phones get "${alerts.find((a) => /sticker/.test(a.title))?.title}"`);
   ok(alerts.filter((a) => /^New order/.test(a.title)).length >= 4, 'the normal new-order alert is still sent for every order');
 
+  // ---------- a map pin with 16 decimals (as a dragged map gives) still gets a delivery price ----------
+  const pin = (await J('/api/quote', { items: [{ productId: 'boneless-meat', qty: 1 }], fulfilment: 'delivery', location: { lat: 3.2505349887199704, lng: 101.68691234567891, address: 'Persiaran Pegawai, Batu Caves' } })).d;
+  ok(!pin.deliveryError && pin.deliverySen > 0, `dragged-pin coordinates (3.2505349887199704) get a price: RM${(pin.deliverySen / 100).toFixed(2)}`);
+  const pinOrder = await J('/api/checkout', { items: [{ productId: 'boneless-meat', qty: 1 }], fulfilment: 'delivery', customer: { name: 'Map Pin', phone: '0121110015' }, address: { text: 'Persiaran Pegawai, Batu Caves', lat: 3.2505349887199704, lng: 101.68691234567891 } });
+  ok(pinOrder.status === 200, 'and can check out');
+
   // ---------- a customer who cannot get a delivery price is recorded in Activity ----------
   await fetch(`${B}/__mock/down/lalamove/on`);
   const qf = (await J('/api/quote', { items: [{ productId: 'boneless-meat', qty: 1 }], fulfilment: 'delivery', location: { lat: 3.3101, lng: 101.5702, address: 'Jalan KE 10/8, Kota Emerald, Rawang' } })).d;

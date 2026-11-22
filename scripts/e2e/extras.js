@@ -112,6 +112,13 @@ const HOME = { lat: 3.2080, lng: 101.6370, text: '12 Jalan Kepong Baru, 52100 Ku
   ok(/^Order no,Date,Time,Branch,/.test(lines[0]) && lines.length === ex.count + 1 && ex.count >= 4, `export: ${ex.count} paid orders, file ${ex.filename}`);
   ok(lines.some((l) => l.startsWith(so.no + ',') && /,1\.25,/.test(l) && /,25\.25,25\.25,/.test(l)), 'export row shows the small order fee and the amount paid');
   ok(!ex.csv.includes(small.token), 'export has no private order links');
+  // Sales today leave out the delivery fee (it is paid on to Lalamove)
+  const rows = lines.slice(1).map((l) => [...l.matchAll(/("([^"]|"")*"|[^,]*)(,|$)/g)].map((m) => m[1].replace(/^"|"$/g, '')).slice(0, 21));
+  const paidRows = rows.filter((r) => r[20] === 'Paid');
+  const meat = paidRows.reduce((s, r) => s + Math.round(Number(r[14]) * 100) - Math.round(Number(r[13]) * 100), 0);
+  const dlv = paidRows.reduce((s, r) => s + Math.round(Number(r[13]) * 100), 0);
+  const tdy = (await A('home')).d.today;
+  ok(dlv > 0 && tdy.salesSen === meat && tdy.deliveryChargedSen === dlv && tdy.collectedSen === meat + dlv, `Sales today RM${(tdy.salesSen / 100).toFixed(2)} = orders RM${((meat + dlv) / 100).toFixed(2)} minus RM${(dlv / 100).toFixed(2)} delivery`);
 
   // ---------- checkouts that are never paid ----------
   const np = await pickupOrder([{ productId: 'boneless-meat', qty: 1 }], { name: 'Never Pays', phone: '0121110007' });
@@ -254,6 +261,7 @@ const HOME = { lat: 3.2080, lng: 101.6370, text: '12 Jalan Kepong Baru, 52100 Ku
   const a = await actx.newPage(); a.on('pageerror', (e) => errors.push('admin pageerror: ' + e.message));
   await a.goto(B + '/admin.html'); await a.fill('#lname', 'Syakil'); await a.fill('#pass', '1234'); await a.click('#loginForm button');
   await a.waitForSelector('#storeTitle'); await a.waitForSelector('.oc');
+  ok(/Not counting RM [\d.,]+ delivery paid on to Lalamove/.test(await a.textContent('#todayTiles')), 'Home: Sales today says the delivery fee is not counted');
   const nb = await a.textContent('#newBar');
   const notOpened = (await A('home')).d.orders.filter((x) => x.paid && !x.seen && !x.cancelledAt && !x.readyAt);
   ok(notOpened.length > 0 && await a.isVisible('#newBar') && nb.includes(`${notOpened.length} new order`) && notOpened.slice(0, 2).every((x) => nb.includes(x.no)) && !nb.includes(o2.no), `green bar lists only paid orders nobody opened (opened ones like ${o2.no} are left out): "${nb.replace(/\s+/g, ' ').trim().slice(0, 70)}…"`);
@@ -276,6 +284,7 @@ const HOME = { lat: 3.2080, lng: 101.6370, text: '12 Jalan Kepong Baru, 52100 Ku
   const csv = fs.readFileSync(file, 'utf8');
   ok(/^alis-orders_\d{4}-\d\d-\d\d_to_\d{4}-\d\d-\d\d\.csv$/.test(dl.suggestedFilename()) && csv.charCodeAt(0) === 0xfeff && csv.includes(so.no), `Insights → Download spreadsheet saves ${dl.suggestedFilename()}`);
   ok(/Small order fees collected/.test(await a.textContent('#insights')), 'Insights shows small order fees collected');
+  ok(/Customers paid RM [\d.,]+ incl\. RM [\d.,]+ delivery/.test(await a.textContent('#insights .tiles')), 'Insights: Sales tile says what customers paid including delivery');
   await a.click('.nav [data-tab="settings"]'); await a.waitForSelector('[name="smallOrder.feeRM"]');
   await a.waitForFunction(() => document.querySelector('[name="smallOrder.feeRM"]').value !== '');
   ok(await a.inputValue('[name="smallOrder.feeRM"]') === '1.25' && await a.inputValue('[name="smallOrder.belowRM"]') === '50' && await a.isChecked('[name="preorder.enabled"]') && await a.isChecked('[name="dailySummary.enabled"]'), 'Settings: fee RM1.25 below RM50, orders while closed and daily summary are on');

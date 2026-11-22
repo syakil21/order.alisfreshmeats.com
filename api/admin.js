@@ -212,7 +212,7 @@ const actions = {
       ver,
       store: { open: st.open, preorder: !!st.preorder, message: st.message, acceptingOrders: settings.acceptingOrders, pausedUntil: settings.pausedUntil > now ? settings.pausedUntil : 0, hours: settings.hours },
       today: me?.role === 'super'
-        ? { salesSen: today.salesSen, orders: today.orders, aovSen: today.aovSen, delivery: today.delivery, pickup: today.pickup, prev: today.prev, unpaid: today.unpaid }
+        ? { salesSen: today.salesSen, deliveryChargedSen: today.deliveryChargedSen, collectedSen: today.collectedSen, orders: today.orders, aovSen: today.aovSen, delivery: today.delivery, pickup: today.pickup, prev: today.prev, unpaid: today.unpaid }
         : { orders: paidToday.length, delivery: paidToday.filter((o) => o.fulfilment !== 'pickup').length, pickup: paidToday.filter((o) => o.fulfilment === 'pickup').length, unpaid: todays.filter((o) => o.payment.status !== 'paid').length },
       orders: board, now,
     };

@@ -350,3 +350,10 @@ tag above the item in the item window, the cart, and the customer's order page, 
 cards and the spreadsheet: "1.5 kg Bone-in Mutton (Local)". Rename a section in the Menu and the tag follows.
 
 If a customer cannot get a delivery price, Activity shows an error line with the address and Lalamove's reason.
+
+## What "Sales" counts
+
+Sales (Home, Insights, the chart, By branch, the day's summary) = the meat after discounts and points, plus the
+small order fee. The delivery fee is **not** counted: the customer pays it and it goes on to Lalamove. Home shows
+"Not counting RM X delivery paid on to Lalamove"; Insights shows what customers paid in total, including delivery.
+The spreadsheet keeps both columns (Delivery charged, Total) and the Lalamove cost per order.

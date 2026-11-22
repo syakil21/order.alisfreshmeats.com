@@ -196,7 +196,7 @@ const sum = summarize([
   { payment: { status: 'pending' }, totalSen: 999, items: [], customer: {} },
   { payment: { status: 'paid' }, cancelledAt: 1, totalSen: 777, items: [], customer: {} },
 ]);
-assert.strictEqual(sum.salesSen, 15000); assert.strictEqual(sum.orders, 2); assert.strictEqual(sum.aovSen, 7500);
+assert.strictEqual(sum.salesSen, 13500, 'sales leave out the RM15 delivery fee'); assert.strictEqual(sum.collectedSen, 15000); assert.strictEqual(sum.orders, 2); assert.strictEqual(sum.aovSen, 6750);
 assert.strictEqual(sum.lalamoveSen, 1700); assert.strictEqual(sum.deliveryDiffSen, -200); assert.strictEqual(sum.rebooked, 1);
 assert.strictEqual(sum.pickup, 1); assert.strictEqual(sum.priority, 1); assert.strictEqual(sum.unpaid, 1); assert.strictEqual(sum.cancelled, 1); assert.strictEqual(sum.kg, 1.5);
 console.log('✓ Order stages and insights');

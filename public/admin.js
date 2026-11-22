@@ -180,7 +180,7 @@
       return;
     }
     $('#todayTiles').innerHTML = `
-      <div class="tile"><div class="k">Sales today</div><div class="v">${rm(t.salesSen)}</div><div class="d">${delta(t.salesSen, t.prev.salesSen)}</div></div>
+      <div class="tile"><div class="k">Sales today</div><div class="v">${rm(t.salesSen)}</div><div class="d">${delta(t.salesSen, t.prev.salesSen)}</div><div class="d muted">${t.deliveryChargedSen ? `Not counting ${rm(t.deliveryChargedSen)} delivery paid on to Lalamove` : 'Meat sales, delivery not counted'}</div></div>
       <div class="tile"><div class="k">Orders today</div><div class="v">${t.orders}</div><div class="d">${t.delivery} delivery · ${t.pickup} pickup</div></div>
       <div class="tile"><div class="k">Average order</div><div class="v">${rm(t.aovSen)}</div><div class="d">${delta(t.aovSen, t.prev.aovSen)}</div></div>
       <div class="tile"><div class="k">In progress</div><div class="v">${active}</div><div class="d">${t.unpaid ? `${t.unpaid} checkout${t.unpaid > 1 ? 's' : ''} not paid` : 'orders being prepared'}</div></div>`;
@@ -693,7 +693,7 @@
     const diff = x.deliveryDiffSen;
     $('#insights').innerHTML = `
       <div class="tiles">
-        <div class="tile"><div class="k">Sales</div><div class="v">${rm(x.salesSen)}</div><div class="d">${vsPrev(x.salesSen, x.prev.salesSen, prevLabel)}</div></div>
+        <div class="tile"><div class="k">Sales</div><div class="v">${rm(x.salesSen)}</div><div class="d">${vsPrev(x.salesSen, x.prev.salesSen, prevLabel)}</div><div class="d muted">Customers paid ${rm(x.collectedSen)} incl. ${rm(x.deliveryChargedSen)} delivery</div></div>
         <div class="tile"><div class="k">Paid orders</div><div class="v">${x.orders}</div><div class="d">${vsPrev(x.orders, x.prev.orders, prevLabel)}</div></div>
         <div class="tile"><div class="k">Average order</div><div class="v">${rm(x.aovSen)}</div><div class="d">${vsPrev(x.aovSen, x.prev.aovSen, prevLabel)}</div></div>
         <div class="tile"><div class="k">Customers</div><div class="v">${x.customers}</div><div class="d">${x.newMembers} new member${x.newMembers === 1 ? '' : 's'} · ${x.kg} kg sold</div></div>

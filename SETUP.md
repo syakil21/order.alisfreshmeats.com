@@ -329,3 +329,24 @@ address, the checkout shows **Send from which shop?** with each shop's delivery 
   delivery fee is higher. The customer sees why, and can remove the item or accept the other shop.
 - So if a Selayang customer is sent from Brickfields, check that item's **Selayang stock** in the Menu:
   empty = no limit (always available), 0 = sold out at Selayang.
+
+## New-order alerts that keep ringing
+
+Each phone turns alerts on with Home → "📱 Turn on new-order alerts on this phone".
+
+- A paid order sends a phone alert at once, then rings and vibrates again every minute until a staff member
+  opens the order on the dashboard (or packs it), up to 10 times. Opening it on one phone stops it on all.
+- Settings → Ordering hours → "Keep ringing until someone opens a new order": on/off, how often, how many times.
+- The order's log shows who opened it first ("Opened on the dashboard by …").
+- With the dashboard open and "Order sound on", the page itself beeps every 8 seconds and shows a green bar
+  "new orders not opened yet" until each one is opened.
+- Louder or longer sound (Android): Settings → Apps → Chrome → Notifications → find order.alisfreshmeats.com
+  under Sites → Sound → pick a ringtone. Websites cannot choose the sound themselves.
+
+## Meat type on every item
+
+The section an item is in (Local Fresh Meat, Imported Mutton, Lamb Selection, Chicken…) shows as a small black
+tag above the item in the item window, the cart, and the customer's order page, and in brackets on the dashboard
+cards and the spreadsheet: "1.5 kg Bone-in Mutton (Local)". Rename a section in the Menu and the tag follows.
+
+If a customer cannot get a delivery price, Activity shows an error line with the address and Lalamove's reason.

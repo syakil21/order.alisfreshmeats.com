@@ -15,6 +15,7 @@ const push = require('../lib/push');
 const activity = require('../lib/activity');
 const { insights, summarize, rangeOf, lalamoveCostSen } = require('../lib/insights');
 const daily = require('../lib/daily');
+const alerts = require('../lib/alerts');
 const { UNITS, dayHours, normalizePhone, prettyPhone, shopOpen, mytParts, fmtTime, rm, fmtQty } = require('../lib/util');
 
 const num = (v, d = 0) => (isFinite(parseFloat(v)) ? parseFloat(v) : d);
@@ -35,6 +36,8 @@ const STAFF_OK = new Set([
   'order.tip', 'order.changeDriver', 'products.get', 'products.toggle', 'stock.set', 'staffPush.save',
 ]);
 
+// short meat-type tag for one-line item lists, as on the sticker: (Local), (Imported), (Lamb)
+const kind = (c) => (c ? ` (${String(c).trim().split(/\s+/)[0]})` : '');
 function summary(o) {
   const s = stage(o);
   const d = o.delivery || {};
@@ -42,13 +45,14 @@ function summary(o) {
   return {
     id: o.id, no: o.no, createdAt: o.createdAt, name: o.customer.name, phone: o.customer.phone, branchName: o.branchName,
     totalSen: o.totalSen, itemCount: o.items.length, paid: o.payment.status === 'paid', paymentStatus: o.payment.status,
-    items: o.items.map((i) => `${i.unit === 'kg' ? `${i.qty} kg` : `${i.qty}×`} ${i.name}`).join(', ').slice(0, 160),
+    items: o.items.map((i) => `${i.unit === 'kg' ? `${i.qty} kg` : `${i.qty}×`} ${i.name}${kind(i.category)}`).join(', ').slice(0, 180),
     fulfilment: o.fulfilment || 'delivery', deliveryOption: o.deliveryOption || (o.fulfilment === 'pickup' ? '' : 'regular'),
     stage: s.key, stageText: s.text, board: s.board, problem: s.problem || printProblem,
     printStatus: o.print?.status || '', deliveryStatus: d.status || '',
     pickupAt: o.fulfilment === 'pickup' ? o.pickup?.at || null : d.scheduleAt || null,
     driver: d.driver?.name || '', driverPlate: d.driver?.plate || '', driverPhone: d.driver?.phone || '', priorityFeeRM: d.priorityFeeRM || 0, bookedAt: d.bookedAt || 0, matchedAt: d.driver?.matchedAt || 0,
     readyAt: o.prep?.readyAt || 0, cancelledAt: o.cancelledAt || 0, attempts: d.attempts || 0, preorder: !!o.preorder,
+    paidAt: o.payment.paidAt || 0, seen: !!o.seenAt,
   };
 }
 const detail = (o) => { const { token, ...rest } = o; return { ...rest, ...{ summary: summary(o) } }; };
@@ -591,6 +595,7 @@ const actions = {
       preorder: { enabled: !!(s.preorder?.enabled ?? cur.preorder.enabled) },
       advance: { enabled: !!(s.advance?.enabled ?? cur.advance.enabled), days: Math.max(1, Math.min(7, Math.round(num(s.advance?.days, cur.advance.days)))) },
       dailySummary: { enabled: !!(s.dailySummary?.enabled ?? cur.dailySummary.enabled) },
+      alertRepeat: { enabled: !!(s.alertRepeat?.enabled ?? cur.alertRepeat.enabled), times: Math.max(1, Math.min(30, Math.round(num(s.alertRepeat?.times, cur.alertRepeat.times)))), everySec: [30, 60, 120, 300].includes(num(s.alertRepeat?.everySec)) ? num(s.alertRepeat.everySec) : cur.alertRepeat.everySec },
       stackDiscounts: !!s.stackDiscounts,
       checkoutNote: str(s.checkoutNote, 300),
       deliveryAreaNote: str(s.deliveryAreaNote, 200),
@@ -640,7 +645,7 @@ const actions = {
     const rows = orders.map((o) => [
       o.no, mytParts(o.createdAt).date, fmtTime(o.createdAt), o.branchName, o.customer.name, prettyPhone(o.customer.phone), o.customer.email || '',
       o.fulfilment === 'pickup' ? 'Self pickup' : `Delivery (${({ priority: 'Priority', saver: 'Pooling' })[o.deliveryOption] || 'Regular'})`,
-      o.items.map((i) => `${fmtQty(i.qty, i.unit)} ${i.name}`).join('; '),
+      o.items.map((i) => `${fmtQty(i.qty, i.unit)} ${i.name}${i.category ? ` [${i.category}]` : ''}`).join('; '),
       m(o.subtotalSen), m(o.discountSen), m(o.pointsSen), m(o.smallOrderSen), m(o.deliverySen), m(o.totalSen), m(o.payment.paidSen ?? o.originalTotalSen ?? o.totalSen),
       o.fulfilment === 'pickup' ? '' : m(lalamoveCostSen(o)), o.couponCode || '',
       o.payment.paidAt ? `${mytParts(o.payment.paidAt).date} ${fmtTime(o.payment.paidAt)}` : '', o.payment.billId || '', o.cancelledAt ? 'Cancelled' : 'Paid',
@@ -741,6 +746,12 @@ module.exports = handler(async (req, res) => {
   if (me && b.id && /^order\./.test(b.action) && b.action !== 'order.byNo') {
     const o = await store.getOrder(b.id);
     if (o && !staff.sees(me, o)) throw httpError(403, `This is a ${o.branchName} order.`);
+    // the first time a staff member opens or handles a paid order, the reminders stop (for every phone)
+    if (o && o.payment?.status === 'paid' && !o.seenAt) {
+      o.seenAt = Date.now(); o.seenBy = me.name; alerts.ack(o.id);
+      store.addLog(o, `Opened on the dashboard by ${me.name}`);
+      await store.saveOrder(o);
+    }
   }
   try { send(res, 200, await fn(b, req, me)); }
   catch (e) {

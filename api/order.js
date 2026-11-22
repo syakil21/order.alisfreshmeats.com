@@ -34,7 +34,7 @@ module.exports = handler(async (req, res) => {
     fulfilment: pickup ? 'pickup' : 'delivery', deliveryOption: order.deliveryOption || '',
     address: order.address.text, unit: order.address.unit,
     shop: pickup ? { name: branch.name, address: branch.address || '', lat: branch.lat, lng: branch.lng, phone: branch.phone || '', mapsUrl: branch.mapsUrl || '' } : null,
-    items: order.items.map(({ name, qty, unit, lineSen, cutText }) => ({ name, qty, unit, lineSen, cutText: cutText || '' })),
+    items: order.items.map(({ name, category, qty, unit, lineSen, cutText }) => ({ name, category: category || '', qty, unit, lineSen, cutText: cutText || '' })),
     subtotalSen: order.subtotalSen, discounts: order.discounts || [], smallOrderSen: order.smallOrderSen || 0, deliverySen: order.deliverySen, totalSen: order.totalSen,
     advance: !!order.advance,
     preorder: !!order.preorder && Date.parse(order.scheduledFor || order.pickup?.at || '') > Date.now(),

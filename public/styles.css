@@ -114,6 +114,9 @@ input, textarea { font: inherit; }
 .panel h4 { margin: 0 0 10px; font-size: 13px; text-transform: uppercase; letter-spacing: .1em; color: #8a7559; }
 .line { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; align-items: center; padding: 8px 0; }
 .line .n { font-weight: 600; }
+/* meat type / section on item lines (Local Fresh Meat, Imported Mutton…), like the tag on the sticker */
+.kind { display: inline-block; margin: 0 0 3px; padding: 2px 8px; border-radius: 6px; background: #2a2118; color: #fff; font: 700 10.5px/1.5 Archivo, sans-serif; letter-spacing: .06em; text-transform: uppercase; }
+td > .kind { display: table; }
 .line .s { color: #8a7559; font-size: 13px; }
 .line .stepper { background: #efe5d2; color: var(--ink); }
 .line .stepper button { width: 32px; height: 32px; font-size: 18px; }

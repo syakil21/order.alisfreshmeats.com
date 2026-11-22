@@ -71,6 +71,41 @@ const HOME = { lat: 3.2080, lng: 101.6370, text: '12 Jalan Kepong Baru, 52100 Ku
   ok(alerts.some((a) => a.tag === `staff-${o2.no}-print` && /sticker did not print/.test(a.title)), `staff phones get "${alerts.find((a) => /sticker/.test(a.title))?.title}"`);
   ok(alerts.filter((a) => /^New order/.test(a.title)).length >= 4, 'the normal new-order alert is still sent for every order');
 
+  // ---------- a customer who cannot get a delivery price is recorded in Activity ----------
+  await fetch(`${B}/__mock/down/lalamove/on`);
+  const qf = (await J('/api/quote', { items: [{ productId: 'boneless-meat', qty: 1 }], fulfilment: 'delivery', location: { lat: 3.3101, lng: 101.5702, address: 'Jalan KE 10/8, Kota Emerald, Rawang' } })).d;
+  await J('/api/quote', { items: [{ productId: 'boneless-meat', qty: 2 }], fulfilment: 'delivery', location: { lat: 3.3101, lng: 101.5702, address: 'Jalan KE 10/8, Kota Emerald, Rawang' } });
+  await fetch(`${B}/__mock/down/lalamove/off`);
+  await new Promise((r) => setTimeout(r, 300));
+  const acts = ((await A('activity.list', {})).d.items || (await A('activity.list', {})).d.activity || []).filter((x) => /could not get a delivery price/.test(x.msg));
+  ok(qf.deliveryError && acts.length === 1 && /Kota Emerald/.test(acts[0].msg) && /ERR_SERVICE_UNAVAILABLE/.test(acts[0].msg), `Activity shows why: "${acts[0]?.msg.slice(0, 110)}…" (once, not on every retry)`);
+
+  // ---------- the new-order alert keeps ringing until someone opens the order ----------
+  const ring = await pickupOrder([{ productId: 'boneless-meat', qty: 1 }], { name: 'Ring Ring', phone: '0121110013' });
+  await pay(ring);
+  const ringNo = (await A('order.get', { id: ring.orderId }, null)).d?.order?.no; // (no login: does not count as opened)
+  let rr = await G('/__mock/realert');
+  alerts = await G('/__mock/alerts');
+  const rem = alerts.filter((x) => /^🔔 New order /.test(x.title) && /NOT OPENED YET \(reminder 1 of 10\)/.test(x.body));
+  ok(rr.pending.includes(ring.orderId) && rem.length >= 1 && rem.every((x) => x.tag.startsWith('staff-AFM-')), `unopened order: reminder rings again, e.g. "${rem[0]?.title} — ${rem[0]?.body.slice(0, 40)}…"`);
+  ok(!ringNo, 'without a staff login the order cannot be opened');
+  let ringCard = (await A('home')).d.orders.find((x) => x.id === ring.orderId);
+  ok(ringCard.paid && ringCard.seen === false && ringCard.paidAt > 0, 'dashboard knows it has not been opened');
+  await A('order.get', { id: ring.orderId });
+  const ringO = (await A('order.get', { id: ring.orderId })).d.order;
+  rr = await G('/__mock/realert');
+  ok(ringO.seenAt && ringO.seenBy === 'Syakil' && ringO.log.some((l) => /Opened on the dashboard by Syakil/.test(l.msg || l.text || l)) && !rr.pending.includes(ring.orderId), 'opening the order stops the reminders and is logged ("Opened on the dashboard by Syakil")');
+  ok((await A('home')).d.orders.find((x) => x.id === ring.orderId).seen === true, 'dashboard card now counts as opened');
+  ringCard = (await A('home')).d.orders.find((x) => x.id === ring.orderId);
+  const bonelessCat = (await G('/api/catalog')).products.find((x) => x.id === 'boneless-meat').category;
+  ok(ringCard.items.includes(`Boneless Meat (${bonelessCat.split(' ')[0]})`), `dashboard card shows the meat type: "${ringCard.items}"`);
+  const st0 = (await A('settings.get')).d.settings;
+  await A('settings.save', { settings: { ...st0, alertRepeat: { enabled: false, times: 10, everySec: 60 } } });
+  const quiet = await pickupOrder([{ productId: 'boneless-meat', qty: 1 }], { name: 'No Ring', phone: '0121110014' });
+  await pay(quiet);
+  ok(!(await G('/__mock/realert')).pending.includes(quiet.orderId), 'with "Keep ringing" switched off, only the first alert is sent');
+  await A('settings.save', { settings: st0 });
+
   // ---------- spreadsheet export ----------
   const ex = (await A('orders.export', { range: 'today' })).d;
   const lines = ex.csv.split('\r\n');
@@ -148,8 +183,11 @@ const HOME = { lat: 3.2080, lng: 101.6370, text: '12 Jalan Kepong Baru, 52100 Ku
   await p.goto(B + '/'); await p.waitForSelector('.item');
   await p.click('.item[data-id="feet"] [data-quick]');
   await p.click('#openCart'); await p.click('#fulfilSeg [data-ful="pickup"]');
+  const feetCat = cat.products.find((x) => x.id === 'feet').category;
+  ok((await p.textContent('#lines .line .kind')).trim() === feetCat, `cart line shows the meat type above the name: "${feetCat}"`);
   await p.waitForSelector('[data-pslot]'); await p.click('[data-pslot]');
   await p.waitForFunction(() => /^Pay RM/.test(document.querySelector('#payBtn').textContent));
+  await p.screenshot({ path: `${OUT}/33-meat-type-in-cart.png` });
   let sum = await p.textContent('#sum');
   ok(/Small order fee/.test(sum) && /RM 1\.25/.test(sum) && /Add RM 26\.00 more to remove this fee/.test(sum), 'checkout shows the fee and how much more removes it');
   ok((await p.textContent('#payBtn')).trim() === 'Pay RM 25.25', 'Pay button: RM 25.25');
@@ -208,6 +246,7 @@ const HOME = { lat: 3.2080, lng: 101.6370, text: '12 Jalan Kepong Baru, 52100 Ku
   const op = await ctx.newPage();
   await op.goto(`${B}/order.html?id=${small.orderId}&t=${small.token}`); await op.waitForSelector('.status-card');
   ok(/Small order fee/.test(await op.textContent('.status-card')), 'order page lists the small order fee');
+  ok((await op.textContent('.status-card .kind')).trim() === feetCat, 'order page shows the meat type on each item');
 
   // ---------- browser: dashboard ----------
   const actx = await browser.newContext({ viewport: { width: 1280, height: 900 }, acceptDownloads: true });
@@ -215,6 +254,14 @@ const HOME = { lat: 3.2080, lng: 101.6370, text: '12 Jalan Kepong Baru, 52100 Ku
   const a = await actx.newPage(); a.on('pageerror', (e) => errors.push('admin pageerror: ' + e.message));
   await a.goto(B + '/admin.html'); await a.fill('#lname', 'Syakil'); await a.fill('#pass', '1234'); await a.click('#loginForm button');
   await a.waitForSelector('#storeTitle'); await a.waitForSelector('.oc');
+  const nb = await a.textContent('#newBar');
+  const notOpened = (await A('home')).d.orders.filter((x) => x.paid && !x.seen && !x.cancelledAt && !x.readyAt);
+  ok(notOpened.length > 0 && await a.isVisible('#newBar') && nb.includes(`${notOpened.length} new order`) && notOpened.slice(0, 2).every((x) => nb.includes(x.no)) && !nb.includes(o2.no), `green bar lists only paid orders nobody opened (opened ones like ${o2.no} are left out): "${nb.replace(/\s+/g, ' ').trim().slice(0, 70)}…"`);
+  await a.screenshot({ path: `${OUT}/34-not-opened-bar.png` });
+  const before = (nb.match(/(\d+) new order/) || [])[1];
+  await a.click('#newBar'); await a.waitForSelector('#drawer.show'); await a.click('#drawer [data-close]');
+  await a.waitForFunction((n) => { const b = document.querySelector('#newBar'); return b.classList.contains('hidden') || !(b.textContent.includes(`${n} new order`)); }, before);
+  ok(true, 'opening one from the bar takes it off the bar');
   const bar = await a.textContent('#attnBar');
   await a.click('#boardTabs [data-board="later"]');
   ok(/For later/.test(await a.textContent('#boardTabs')) && (await a.textContent('#board')).includes(o4.no) && /Lalamove booked for/.test(await a.textContent('#board')), 'dashboard "For later" tab lists the advance order: "Lalamove booked for …"');

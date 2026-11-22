@@ -118,7 +118,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   ok(/Update item/.test(await p.textContent('#itemAdd')) && await p.$('#itemBody [data-split="3 pcs"].on'), 'edit opens the sheet prefilled');
   await p.click('#itemBody [data-split="2 pcs"]'); await p.click('#itemBody [data-iq="1"]'); await p.click('#itemAdd');
   await p.waitForSelector('#lines:has-text("Cut each into 2 pcs")');
-  ok(!/3 pcs/.test(await p.textContent('#lines')) && /^Mutton Leg Bones \(Marrow\)✂ Cut each into 2 pcs/.test((await p.textContent('#lines .line:first-child')).trim()) && /1 kg/.test(await p.textContent('#lines .line:first-child')), 'line updated in place (2 pcs, 1 kg)');
+  ok(!/3 pcs/.test(await p.textContent('#lines')) && /Mutton Leg Bones \(Marrow\)✂ Cut each into 2 pcs/.test((await p.textContent('#lines .line:first-child .n')) + (await p.textContent('#lines .line:first-child .cut'))) && /1 kg/.test(await p.textContent('#lines .line:first-child')), 'line updated in place (2 pcs, 1 kg)');
 
   // ================= Lalamove-style map =================
   await p.waitForSelector('#picker .lm-map .leaflet-tile-loaded', { timeout: 10000 });

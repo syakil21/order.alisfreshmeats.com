@@ -13,7 +13,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700;800&family=Oswald:wght@500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/styles.css?v=28">
+  <link rel="stylesheet" href="/styles.css?v=29">
 </head>
 <body>
   <header class="top">
@@ -24,8 +24,8 @@
     </div>
   </header>
   <main class="wrap" id="root"><div class="spinner" aria-label="Loading"></div></main>
-  <script src="/i18n.js?v=28"></script>
-  <script src="/app.js?v=28"></script>
+  <script src="/i18n.js?v=29"></script>
+  <script src="/app.js?v=29"></script>
   <script>
   (() => {
     const $ = (s) => document.querySelector(s);
@@ -105,7 +105,7 @@
       }
       if (o.pointsEarned && o.paid) body += `<p class="earn">+${o.pointsEarned} points added to your account.</p>`;
       const items = `<table class="sum" style="margin-top:18px">
-        ${o.items.map((i) => `<tr><td>${esc(i.name)} <span class="muted">× ${qtyText(i.qty, i.unit)}</span>${i.cutText ? `<div class="muted" style="font-size:12.5px">✂ ${esc(i.cutText)}</div>` : ''}</td><td>${rm(i.lineSen)}</td></tr>`).join('')}
+        ${o.items.map((i) => `<tr><td>${i.category ? `<span class="kind">${esc(i.category)}</span>` : ''}${esc(i.name)} <span class="muted">× ${qtyText(i.qty, i.unit)}</span>${i.cutText ? `<div class="muted" style="font-size:12.5px">✂ ${esc(i.cutText)}</div>` : ''}</td><td>${rm(i.lineSen)}</td></tr>`).join('')}
         ${o.discounts.map((d) => `<tr class="disc"><td>${esc(d.label)}</td><td>− ${rm(d.sen)}</td></tr>`).join('')}
         ${o.pointsSen ? `<tr class="disc"><td>Points (${o.pointsUsed})</td><td>− ${rm(o.pointsSen)}</td></tr>` : ''}
         ${o.smallOrderSen ? `<tr><td>Small order fee</td><td>${rm(o.smallOrderSen)}</td></tr>` : ''}

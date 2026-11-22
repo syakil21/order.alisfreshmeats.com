@@ -99,7 +99,16 @@
       [0, 0.18, 0.36].forEach((t, i) => { const o = actx.createOscillator(), g = actx.createGain(); o.frequency.value = [880, 1175, 1568][i]; g.gain.setValueAtTime(0.0001, actx.currentTime + t); g.gain.exponentialRampToValueAtTime(0.3, actx.currentTime + t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, actx.currentTime + t + 0.3); o.connect(g).connect(actx.destination); o.start(actx.currentTime + t); o.stop(actx.currentTime + t + 0.32); });
     } catch {}
   }
-  const paintSound = () => { $('#soundBtn').textContent = sound ? '🔔 Order sound on' : '🔕 Order sound off'; };
+  const paintSound = () => { $('#soundBtn').textContent = sound ? '🔔 Order sound on (rings until opened)' : '🔕 Order sound off'; };
+  // Paid orders nobody has opened yet (last 3 hours): the page rings every 8 seconds and shows a bar until one is opened
+  const openedIds = new Set();
+  const unseen = () => (home?.orders || []).filter((o) => o.paid && !o.seen && !openedIds.has(o.id) && !o.cancelledAt && !o.readyAt && o.paidAt > Date.now() - 3 * 3600000);
+  function paintNewBar() {
+    const list = unseen(); const bar = $('#newBar');
+    bar.classList.toggle('hidden', !list.length);
+    if (list.length) bar.innerHTML = `<b>🔔 ${list.length} new order${list.length > 1 ? 's' : ''} not opened yet:</b> ${list.slice(0, 4).map((o) => esc(o.no)).join(', ')} <u>Open</u>`;
+  }
+  setInterval(() => { if (!document.hidden && unseen().length) chime(); }, 8000);
   $('#soundBtn').addEventListener('click', () => { sound = !sound; ls.set('afm_sound', sound ? '1' : null); paintSound(); if (sound) chime(); });
 
   // quick = the timer's check: one tiny request that only says "nothing changed" (keeps database use low).
@@ -254,6 +263,7 @@
     if (boardTab === 'preparing') list = list.sort((a, b) => a.createdAt - b.createdAt); // oldest first, like a kitchen queue
     $('#board').innerHTML = list.map(orderCard).join('') || `<div class="empty" style="grid-column:1/-1">${q ? 'No orders match.' : { preparing: 'No orders to prepare. New paid orders appear here with a sound.', ready: 'Nothing waiting for collection or on the way.', attention: 'All good. Nothing needs attention.', later: 'No pickups booked for later.', done: 'No completed orders yet today.', unpaid: 'Nobody is checking out right now.', all: 'No orders yet.', deleted: 'No deleted orders.' }[boardTab]}</div>`;
     // red bar while any paid order has a problem (sticker not printed, Lalamove not booked / cancelled / expired)
+    paintNewBar();
     const bad = home.orders.filter(GROUPS.find((g) => g[0] === 'attention')[2]);
     const bar = $('#attnBar');
     bar.classList.toggle('hidden', !bad.length || boardTab === 'attention');
@@ -269,6 +279,7 @@
   });
   $('#search').addEventListener('input', () => renderBoard());
   $('#attnBar').addEventListener('click', () => { boardTab = 'attention'; renderBoard(); });
+  $('#newBar').addEventListener('click', () => { const o = unseen().sort((a, b) => a.paidAt - b.paidAt)[0]; if (o) openOrder(o.id); });
   $('#board').addEventListener('click', (e) => {
     if (e.target.closest('[data-stop]')) return; // links on the card (call driver)
     const btn = e.target.closest('[data-cact]');
@@ -304,7 +315,8 @@
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeDrawer(); });
 
   async function openOrder(id) {
-    openId = id; openDrawerHTML('<p class="muted">Loading…</p>');
+    openId = id; openedIds.add(id); if (home) paintNewBar(); // opening it stops the ringing
+    openDrawerHTML('<p class="muted">Loading…</p>');
     try { renderOrder((await api('order.get', { id })).order); } catch (e) { $('#drawerBody').innerHTML = `<p class="warn">${esc(e.message)}</p><button class="btn" data-close>Close</button>`; }
   }
   function renderOrder(o) {

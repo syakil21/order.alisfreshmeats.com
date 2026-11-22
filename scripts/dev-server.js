@@ -178,6 +178,7 @@ const server = http.createServer(async (req, res) => {
     if ((m = u.pathname.match(/^\/__mock\/age\/([\w-]+)\/(\d+)$/))) { const o = await store.getOrder(m[1]); o.createdAt -= Number(m[2]) * 60000; await store.saveOrder(o); res.setHeader('Content-Type', 'application/json'); return res.end('{"ok":true}'); }
     if (u.pathname === '/__mock/sweep') { res.setHeader('Content-Type', 'application/json'); return res.end(JSON.stringify({ due: await require('../lib/fulfil').expireUnpaid(`http://localhost:${PORT}`) })); }
     if (u.pathname === '/__mock/alerts') { res.setHeader('Content-Type', 'application/json'); return res.end(JSON.stringify(staffAlerts)); }
+    if (u.pathname === '/__mock/realert') { const al = require('../lib/alerts'); res.setHeader('Content-Type', 'application/json'); return res.end(JSON.stringify({ sent: await al.tick(true), pending: [...al.pending.keys()] })); }
     if (u.pathname === '/__mock/daily') { const d = require('../lib/daily'); d._reset(); res.setHeader('Content-Type', 'application/json'); return res.end(JSON.stringify(await d.tick())); }
     if ((m = u.pathname.match(/^\/__mock\/down\/(lalamove|print)\/(on|off)$/))) { mock.down[m[1]] = m[2] === 'on'; res.setHeader('Content-Type', 'application/json'); return res.end(JSON.stringify(mock.down)); }
     if ((m = u.pathname.match(/^\/__mock\/lalamove\/forget\/(\d+)$/))) { mock.llm.delete(m[1]); res.setHeader('Content-Type', 'application/json'); return res.end('{"ok":true}'); }

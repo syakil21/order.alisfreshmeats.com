@@ -248,6 +248,7 @@
     $('#itemBody').innerHTML = `
       <div class="ihero ${p.image ? '' : 'empty'}">${p.image ? `<img src="${esc(p.image)}" alt="">` : PLACEHOLDER}</div>
       <div class="ihead">
+        ${p.category ? `<span class="kind">${esc(p.category)}</span>` : ''}
         <h3 id="itemTitle">${esc(p.name)}</h3>
         ${p.note ? `<p class="muted">${esc(p.note)}</p>` : ''}
         <div class="iprice">RM ${Number(p.price).toFixed(2)}<small>${unitText(p.unit)}</small></div>
@@ -405,7 +406,7 @@
     $('#lines').innerHTML = cart.map((l) => {
       const p = products[l.productId];
       const ct = cutText(l.cut);
-      return `<div class="line"><div><div class="n">${esc(p.name)}</div>${ct ? `<div class="cut">✂ ${esc(ct)}</div>` : ''}<div class="s">RM ${Number(p.price).toFixed(2)}${unitText(p.unit)}</div>
+      return `<div class="line"><div>${p.category ? `<span class="kind">${esc(p.category)}</span>` : ''}<div class="n">${esc(p.name)}</div>${ct ? `<div class="cut">✂ ${esc(ct)}</div>` : ''}<div class="s">RM ${Number(p.price).toFixed(2)}${unitText(p.unit)}</div>
           <div class="tools">${p.cuts ? `<button type="button" data-edit="${esc(l.key)}">${l.cut ? 'Edit cut' : 'Add cutting preference'}</button>` : ''}<button type="button" class="rm" data-remove="${esc(l.key)}">Remove</button></div></div>
         ${stepperHTML(l.key, l.qty, p.unit)}<div></div><div class="amt">${rm(Math.round(p.price * 100 * l.qty))}</div></div>`;
     }).join('');

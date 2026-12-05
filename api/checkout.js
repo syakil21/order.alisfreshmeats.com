@@ -5,7 +5,7 @@ const billplz = require('../lib/billplz');
 const members = require('../lib/members');
 const { body, send, ip, siteUrl, rid, handler } = require('../lib/http');
 const { buildQuote } = require('../lib/quote');
-const { syncPayment } = require('../lib/fulfil');
+const { syncPayment, closeBill } = require('../lib/fulfil');
 const { distanceKm, fmtWhen } = require('../lib/util');
 
 const bad = (res, error) => send(res, 400, { error });
@@ -118,6 +118,7 @@ module.exports = handler(async (req, res) => {
     store.addLog(order, `Could not create payment: ${e.message}`);
     await store.saveOrder(order);
     await db.zadd('orders', order.createdAt, order.id);
+    await db.set(`orderno:${order.no}`, order.id);
     return send(res, 502, { error: 'Online payment is unavailable right now. Please try again shortly or WhatsApp us.' });
   }
   await store.saveOrder(order);
@@ -125,11 +126,11 @@ module.exports = handler(async (req, res) => {
   await db.set(`orderno:${order.no}`, order.id);
   for (const o of earlier) {
     if (o.id === order.id || o.payment.status !== 'pending') continue;
-    // close the old payment link, or the customer could pay both (Billplz refuses if it was already paid: then the callback marks it paid)
-    let closed = false;
-    if (o.payment.billId) try { await billplz.deleteBill(o.payment.billId); closed = true; } catch (e) { console.warn('replace: could not close bill', o.no, e.message); }
+    // close the old payment link, or the customer could pay both. Not closed (paid just now, or Billplz busy):
+    // leave it as it is; the payment notice or the 30-minute sweep sorts it out.
+    if ((await closeBill(o)) !== 'closed') continue;
     o.payment.status = 'replaced'; o.replacedBy = { no: order.no, id: order.id };
-    store.addLog(o, `Not paid: the customer checked out again as ${order.no}${closed ? ', payment link closed' : ''}`);
+    store.addLog(o, `Not paid: the customer checked out again as ${order.no}, payment link closed`);
     await store.saveOrder(o);
   }
   if (member) await db.zadd(`memberorders:${member.id}`, order.createdAt, order.id);

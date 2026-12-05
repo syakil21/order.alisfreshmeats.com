@@ -328,6 +328,61 @@ const HOME = { lat: 3.2080, lng: 101.6370, text: '12 Jalan Kepong Baru, 52100 Ku
   const bad = await fetch(B + '/%ff');
   ok(bad.status === 400 && (await G('/api/catalog')).products?.length > 0, `a broken link (/%ff) gets ${bad.status} and the server keeps running`);
 
+  // ---------- logins from one shop wifi; faked addresses ----------
+  let okLogins = 0; for (let i = 0; i < 11; i++) if ((await L({ name: 'Syakil', password: '1234' }, '10.9.4.1')).status === 200) okLogins++;
+  ok(okLogins === 11, `11 correct logins from one shop wifi all work (only wrong passwords count): ${okLogins}`);
+  for (let i = 0; i < 10; i++) await L({ name: `Nobody ${i}`, password: 'wrong' }, `6.6.6.${i}, 10.9.3.1`); // faked first entry, same real address
+  ok((await L({ name: 'Syakil', password: '1234' }, '7.7.7.7, 10.9.3.1')).status === 429, 'a faked X-Forwarded-For entry does not get around the limit for one address');
+
+  // ---------- Settings saved from an old copy ----------
+  const oldCopy = (await A('settings.get')).d.settings;
+  await A('store.setOpen', { open: false });
+  await A('settings.save', { settings: oldCopy });
+  ok((await A('settings.get')).d.settings.acceptingOrders === false, 'saving Settings from an old copy does not turn online ordering back on');
+  await A('store.setOpen', { open: true });
+
+  // ---------- unpaid checkouts that staff delete or cancel can't be paid afterwards ----------
+  // these checkouts come from another address, so the 20-checkouts-per-10-minutes limit of this test's address isn't used up
+  const JX = async (p, body) => { const r = await fetch(B + p, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '10.9.8.1' }, body: JSON.stringify(body) }); return { status: r.status, d: await r.json() }; };
+  const pickupX = async (items, who) => { const q = (await JX('/api/quote', { items, fulfilment: 'pickup' })).d; return (await JX('/api/checkout', { items, fulfilment: 'pickup', pickupBranchId: q.branch.id, pickupAt: q.pickupSlots[0].at, customer: who, address: {} })).d; };
+  const un1 = await pickupX([{ productId: 'feet', qty: 1 }], { name: 'Left It', phone: '0121110201' });
+  const del1 = await A('order.delete', { id: un1.orderId, reason: 'never paid' });
+  ok(del1.status === 200 && (await fetch(`${B}/__mock/billplz/${billOf(un1)}/paysilent`)).status === 404 && (await G(`/api/order?id=${un1.orderId}&t=${un1.token}`)).payUrl === '', 'deleting an unpaid checkout closes its payment link');
+  const un2 = await pickupX([{ productId: 'feet', qty: 1 }], { name: 'Paid Quietly', phone: '0121110202' });
+  await fetch(`${B}/__mock/billplz/${billOf(un2)}/paysilent`); // paid, but the notice hasn't arrived yet
+  const cx2 = await A('order.cancel', { id: un2.orderId, reason: 'never paid?' });
+  ok(cx2.status === 400 && /was paid/.test(cx2.d.error), `cancelling a checkout that was in fact paid is stopped: "${cx2.d.error}"`);
+  await fetch(`${B}/__mock/down/billplz/on`);
+  const un3 = await pickupX([{ productId: 'feet', qty: 1 }], { name: 'Paid Late', phone: '0121110203' });
+  const c3 = await A('order.cancel', { id: un3.orderId, reason: 'gave up' });
+  const c3f = c3.status === 409 ? await A('order.cancel', { id: un3.orderId, reason: 'gave up', force: true }) : c3;
+  await fetch(`${B}/__mock/down/billplz/off`);
+  ok(c3.status === 409 && c3f.status === 200, `Billplz can't close the link: staff are asked first ("${c3.d.error}"), then can cancel anyway`);
+  const prints = async () => (await G('/__mock/calls')).calls.filter((x) => /printjobs/.test(x)).length;
+  const printsBefore = await prints();
+  await pay(un3); // the customer pays the old link anyway
+  const ou3 = (await A('order.get', { id: un3.orderId })).d.order;
+  ok(ou3.payment.status === 'paid' && !ou3.fulfilledAt && (await prints()) === printsBefore && ou3.log.some((l) => /Paid after it was cancelled/.test(l.msg)), 'paid after it was cancelled: the money is recorded, nothing is booked or printed');
+  ok((await G('/__mock/alerts')).some((x) => x.tag === `staff-${ou3.no}-paidlate` && /Refund RM/.test(x.body)), 'staff get an alert to refund it');
+
+  // ---------- Lalamove webhook: wrong key, a replaced delivery ----------
+  const wx = (await JX('/api/checkout', { items: [{ productId: 'boneless-meat', qty: 1 }], fulfilment: 'delivery', customer: { name: 'Hook One', phone: '0121110204' }, address: HOME })).d; await pay(wx);
+  const wy = (await JX('/api/checkout', { items: [{ productId: 'boneless-meat', qty: 1 }], fulfilment: 'delivery', customer: { name: 'Hook Two', phone: '0121110205' }, address: HOME })).d; await pay(wy);
+  const lx = (await A('order.get', { id: wx.orderId })).d.order.delivery.lalamoveOrderId; const ly = (await A('order.get', { id: wy.orderId })).d.order.delivery.lalamoveOrderId;
+  const hook = (data, key = 'devsecret') => fetch(`${B}/api/lalamove-webhook?key=${key}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
+  const dx = async () => (await A('order.get', { id: wx.orderId })).d.order.delivery;
+  await fetch(`${B}/__mock/lalamove/status/${lx}/PICKED_UP`);
+  await hook({ eventType: 'ORDER_STATUS_CHANGED', data: { order: { orderId: lx } } }, 'wrong');
+  ok(lx && ly && (await dx()).status !== 'PICKED_UP', 'a Lalamove webhook with the wrong key changes nothing');
+  await hook({ eventType: 'ORDER_STATUS_CHANGED', data: { order: { orderId: lx } } });
+  ok((await dx()).status === 'PICKED_UP', 'a Lalamove webhook with the right key updates the delivery');
+  await hook({ eventType: 'ORDER_REPLACED', data: { prevOrderId: lx, orderId: ly } });
+  const rx = await dx();
+  ok(rx.lalamoveOrderId === ly && rx.previous.includes(lx), 'ORDER_REPLACED: the order follows the new Lalamove delivery');
+  await fetch(`${B}/__mock/lalamove/status/${lx}/COMPLETED`);
+  await hook({ eventType: 'ORDER_STATUS_CHANGED', data: { order: { orderId: lx } } });
+  ok((await dx()).lalamoveOrderId === ly, 'news about the old, replaced delivery is ignored');
+
   // ---------- members only + order confirmation ----------
   let cur = (await A('settings.get')).d.settings;
   await A('settings.save', { settings: { ...cur, requireMember: true } });

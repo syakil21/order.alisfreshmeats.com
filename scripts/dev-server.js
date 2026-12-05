@@ -36,7 +36,7 @@ store.saveSettings({
 });
 
 // ---------------- fake external services ----------------
-const mock = { bills: new Map(), llm: new Map(), quotes: new Map(), jobs: 0, calls: [], down: {} }; // down.lalamove / down.print: pretend that service is failing
+const mock = { bills: new Map(), llm: new Map(), quotes: new Map(), jobs: 0, calls: [], down: {} }; // down.lalamove / down.print / down.billplz (closing bills): pretend that service is failing
 const realFetch = global.fetch;
 const J = (status, data) => new Response(data == null ? null : JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } });
 
@@ -111,6 +111,7 @@ global.fetch = async (url, opts = {}) => {
       return J(200, bill);
     }
     const m = u.pathname.match(/^\/api\/v3\/bills\/(\w+)$/);
+    if (m && method === 'DELETE' && mock.down.billplz) return J(503, { error: { message: 'Service unavailable (mock)' } });
     if (m && mock.bills.has(m[1]) && method === 'DELETE') { if (mock.bills.get(m[1]).paid) return J(422, { error: { message: 'Bill already paid' } }); mock.bills.delete(m[1]); return J(200, {}); }
     if (m && mock.bills.has(m[1])) return J(200, mock.bills.get(m[1]));
     return J(404, { error: { message: 'not found' } });
@@ -183,7 +184,7 @@ const server = http.createServer(async (req, res) => {
     if (u.pathname === '/__mock/alerts') { res.setHeader('Content-Type', 'application/json'); return res.end(JSON.stringify(staffAlerts)); }
     if (u.pathname === '/__mock/realert') { const al = require('../lib/alerts'); res.setHeader('Content-Type', 'application/json'); return res.end(JSON.stringify({ sent: await al.tick(true), pending: [...al.pending.keys()] })); }
     if (u.pathname === '/__mock/daily') { const d = require('../lib/daily'); d._reset(); res.setHeader('Content-Type', 'application/json'); return res.end(JSON.stringify(await d.tick())); }
-    if ((m = u.pathname.match(/^\/__mock\/down\/(lalamove|print)\/(on|off)$/))) { mock.down[m[1]] = m[2] === 'on'; res.setHeader('Content-Type', 'application/json'); return res.end(JSON.stringify(mock.down)); }
+    if ((m = u.pathname.match(/^\/__mock\/down\/(lalamove|print|billplz)\/(on|off)$/))) { mock.down[m[1]] = m[2] === 'on'; res.setHeader('Content-Type', 'application/json'); return res.end(JSON.stringify(mock.down)); }
     if ((m = u.pathname.match(/^\/__mock\/lalamove\/forget\/(\d+)$/))) { mock.llm.delete(m[1]); res.setHeader('Content-Type', 'application/json'); return res.end('{"ok":true}'); }
     if ((m = u.pathname.match(/^\/__mock\/lalamove\/status\/(\d+)\/(\w+)$/))) { const o = mock.llm.get(m[1]); if (o) o.status = m[2]; res.setHeader('Content-Type', 'application/json'); return res.end(JSON.stringify({ status: o?.status })); }
     if ((m = u.pathname.match(/^\/__mock\/lalamove\/expire\/(\d+)$/))) { const o = mock.llm.get(m[1]); if (o) o.status = 'EXPIRED'; res.setHeader('Content-Type', 'application/json'); return res.end(JSON.stringify({ status: o?.status })); }

@@ -40,7 +40,7 @@ const authed = {
   async 'profile.save'(b, m) { await members.updateProfile(m, { name: b.name, phone: b.phone, email: b.email }); return me(m); },
   async 'password.change'(b, m) {
     if (!members.checkPassword(b.current, m)) throw httpError(400, 'Your current password is not correct.');
-    await members.setPassword(m, b.next);
+    await members.setPassword(m, b.next, req); // logs out their other phones, keeps this one
     return { ok: true };
   },
   async 'address.save'(b, m) { await members.saveAddress(m, b.address, { makeDefault: !!b.makeDefault }); return me(m); },

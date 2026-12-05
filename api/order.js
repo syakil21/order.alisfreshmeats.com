@@ -40,7 +40,7 @@ module.exports = handler(async (req, res) => {
     preorder: !!order.preorder && Date.parse(order.scheduledFor || order.pickup?.at || '') > Date.now(),
     pointsUsed: order.pointsUsed || 0, pointsSen: order.pointsSen || 0, pointsEarned: order.pointsEarned || 0,
     paid: order.payment.status === 'paid',
-    payUrl: order.payment.status === 'pending' ? order.payment.billUrl : '',
+    payUrl: order.payment.status === 'pending' && !order.cancelledAt && !order.deletedAt ? order.payment.billUrl : '',
     expired: order.payment.status === 'expired',
     paidAt: order.payment.paidAt || 0, paidSen: order.payment.paidSen ?? order.totalSen, receipt: order.payment.status === 'paid' ? order.payment.billId || '' : '',
     payBy: order.payment.status === 'pending' ? order.createdAt + Math.max(10, Number(settings.payMinutes) || 30) * 60000 : 0,

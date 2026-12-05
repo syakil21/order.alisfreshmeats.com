@@ -354,6 +354,42 @@ const { PDFDocument } = require('pdf-lib');
     assert.strictEqual(await to('selayang'), 'owner', 'turned-off account and changed branch apply at once');
     assert.strictEqual(await to(null, { superOnly: true }), 'owner', 'no longer super: no sales summary');
     console.log('✓ Staff sessions end on password change; alerts follow the live staff accounts');
+
+    // ---- a slow background save does not undo what staff saved meanwhile ----
+    await store.saveOrder({ id: 'mergetest', no: 'AFM-T1', log: [], delivery: {}, payment: {} });
+    const slow = await store.getOrder('mergetest'); // read before a slow Lalamove call
+    const staffCopy = await store.getOrder('mergetest'); staffCopy.seenAt = 1; store.addLog(staffCopy, 'Opened'); await store.saveOrder(staffCopy);
+    slow.delivery = { status: 'ON_GOING' }; store.addLog(slow, 'Delivery status: ON_GOING');
+    await store.saveLatest(slow, (f) => { f.delivery = slow.delivery; });
+    const back = await store.getOrder('mergetest');
+    assert.ok(back.seenAt === 1 && back.delivery.status === 'ON_GOING', 'both changes kept');
+    assert.strictEqual(back.log.map((l) => l.msg).join(' | '), 'Opened | Delivery status: ON_GOING');
+    console.log('✓ Background saves keep what staff saved meanwhile');
+
+    // ---- discounts when staff edit an order ----
+    const { rediscount } = require('../lib/pricing');
+    const sens = (ds, sub) => rediscount(ds, sub).map((d) => d.sen);
+    assert.deepStrictEqual(sens([{ kind: 'member', sen: 1000, pct: 10 }], 6000), [600], '10% stays 10% of the new subtotal');
+    assert.deepStrictEqual(sens([{ kind: 'welcome', sen: 1000 }], 6000), [1000], 'fixed amounts stay');
+    assert.deepStrictEqual(sens([{ kind: 'welcome', sen: 1000 }], 600), [600], 'never more than what is left');
+    assert.deepStrictEqual(sens([{ kind: 'coupon', sen: 1000, pct: 10, capSen: 1000 }], 15000), [1000], 'a capped coupon stays at its cap');
+    assert.deepStrictEqual(sens([{ kind: 'member', sen: 1000, pct: 10 }, { kind: 'coupon', sen: 900, pct: 10 }], 5000), [500, 450], 'stacked: each on what is left');
+    const pc = priceCart({ items: [{ productId: 'feet', qty: 1 }], phone: '+60121234567', products: SEED_PRODUCTS, coupons: {}, customers: { '+60121234567': { discountPct: 10 } }, settings: {} });
+    assert.strictEqual(pc.discounts[0].pct, 10, 'the percent is kept on the order');
+    console.log('✓ Editing an order: percent discounts follow the new subtotal');
+
+    // ---- a new member password logs out their other phones ----
+    const members = require('../lib/members');
+    const mm = await members.create({ name: 'Nurul', phone: '0129998888', password: 'secret12' });
+    const t1 = await members.startSession(mm); const t2 = await members.startSession(mm);
+    const rq = (t) => ({ headers: { authorization: 'Bearer ' + t } });
+    await db.set('msess:legacytoken0000000000', mm.id); // a session from before (just the member id)
+    assert.ok((await members.fromRequest(rq(t2))) && (await members.fromRequest(rq('legacytoken0000000000'))), 'sessions work before');
+    await members.setPassword(await members.get(mm.id), 'newsecret12', rq(t1));
+    assert.ok(await members.fromRequest(rq(t1)), 'the phone that changed it stays logged in');
+    assert.strictEqual(await members.fromRequest(rq(t2)), null, 'other phones are logged out');
+    assert.strictEqual(await members.fromRequest(rq('legacytoken0000000000')), null, 'old-style sessions too');
+    console.log('✓ A new member password logs out their other phones');
   }
   console.log('All core tests passed');
 })().catch((e) => { console.error(e); process.exit(1); });

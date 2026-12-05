@@ -7,7 +7,7 @@ const lalamove = require('../lib/lalamove');
 const printnode = require('../lib/printnode');
 const { buildLabel } = require('../lib/label');
 const { body, send, ip, siteUrl, rid, safeEqual, handler, httpError } = require('../lib/http');
-const { expireIfUnpaid, syncPayment, fulfil, printLabel, bookDelivery, refreshDelivery, labelOptions, withCategories, addTip, reverseOrder } = require('../lib/fulfil');
+const { closeBill, expireIfUnpaid, syncPayment, fulfil, printLabel, bookDelivery, refreshDelivery, labelOptions, withCategories, addTip, reverseOrder } = require('../lib/fulfil');
 const staff = require('../lib/staff');
 const { stage } = require('../lib/stage');
 const members = require('../lib/members');
@@ -15,6 +15,7 @@ const push = require('../lib/push');
 const activity = require('../lib/activity');
 const { insights, summarize, rangeOf, lalamoveCostSen } = require('../lib/insights');
 const daily = require('../lib/daily');
+const { rediscount } = require('../lib/pricing');
 const alerts = require('../lib/alerts');
 const { UNITS, dayHours, normalizePhone, prettyPhone, shopOpen, mytParts, fmtTime, rm, fmtQty } = require('../lib/util');
 
@@ -88,6 +89,14 @@ async function stopLalamove(o, me, why, force) {
     return 'failed';
   }
 }
+// Cancelling or deleting an unpaid checkout: close its payment link first, so it can't be paid afterwards
+async function closeUnpaid(o, me, force) {
+  if (o.payment?.status !== 'pending') return;
+  const r = await closeBill(o);
+  if (r === 'paid') throw httpError(400, 'Billplz says this order was paid. Press "Check payment" first.');
+  if (r === 'failed' && !force) throw httpError(409, 'Billplz did not close the payment link just now, so the customer could still pay.');
+  store.addLog(o, r === 'closed' ? 'Payment link closed' : 'Payment link NOT closed (Billplz busy). If they pay, staff are told to refund.', 'staff', me?.name);
+}
 const staffLog = (me, msg, extra = {}) => activity.log('staff', `${msg} · ${me?.name || 'staff'}`, { by: me?.name || '', ...extra });
 // Menu for the dashboard: products with stock per branch, and the branches this person handles.
 // menuVer: saving the menu is refused if it changed on another screen since (e.g. an item marked sold out),
@@ -102,16 +111,16 @@ async function getOrderOr404(id) { const o = await store.getOrder(id); if (!o) t
 const MAX_IMAGE_BYTES = 700 * 1024;
 const list = (v, n = 12) => String(Array.isArray(v) ? v.join(',') : v || '').split(',').map((x) => x.trim()).filter(Boolean).slice(0, n);
 
+let boardCache = { ver: -1 }; // last board read (see home)
 const actions = {
   async login(b, req, me) {
-    if ((await db.incr(`rl:login:${ip(req)}`, 900)) > 10) throw httpError(429, 'Too many tries. Wait 15 minutes.');
-    // the per-IP limit can be dodged with a fake X-Forwarded-For, so also cap wrong tries per name and overall
-    const nameKey = `rl:loginfail:${str(b.name, 40).toLowerCase().replace(/\s+/g, ' ')}`; // same name matching as staff.login
-    const [byName, overall] = (await db.mget([nameKey, 'rl:loginfail'])).map((n) => Number(n) || 0);
-    if (byName >= 10 || overall >= 50) throw httpError(429, 'Too many wrong tries. Wait 15 minutes.');
+    // wrong passwords only (several staff phones share one shop's wifi), capped per address, per name and overall
+    const ipKey = `rl:loginip:${ip(req)}`; const nameKey = `rl:loginfail:${str(b.name, 40).toLowerCase().replace(/\s+/g, ' ')}`; // same name matching as staff.login
+    const [byIp, byName, overall] = (await db.mget([ipKey, nameKey, 'rl:loginfail'])).map((n) => Number(n) || 0);
+    if (byIp >= 10 || byName >= 10 || overall >= 50) throw httpError(429, 'Too many wrong tries. Wait 15 minutes.');
     if (!process.env.ADMIN_PASSCODE && !(await staff.list()).length) throw httpError(500, 'ADMIN_PASSCODE is not set on the server.');
     const who = await staff.login(str(b.name, 40), String(b.password ?? b.passcode ?? ''));
-    if (!who) { await Promise.all([db.incr(nameKey, 900), db.incr('rl:loginfail', 900)]); throw httpError(401, 'Wrong name or password.'); }
+    if (!who) { await Promise.all([db.incr(ipKey, 900), db.incr(nameKey, 900), db.incr('rl:loginfail', 900)]); throw httpError(401, 'Wrong name or password.'); }
     const token = rid(24);
     await db.set(`sess:${token}`, { at: Date.now(), ...who }, { ex: 60 * 60 * 24 * 30 });
     activity.log('staff', `${who.name} logged in (${who.role === 'super' ? 'super admin' : 'staff'}, ${ip(req)})`, { by: who.name });
@@ -136,8 +145,7 @@ const actions = {
   },
   async 'order.byNo'(b, req, me) {
     const no = String(b.no || '').toUpperCase().trim();
-    let id = await db.get(`orderno:${no}`);
-    if (!id) id = (await store.listOrders(500)).find((o) => o.no === no)?.id;
+    const id = await db.get(`orderno:${no}`);
     if (!id) throw httpError(404, `Order ${no} not found`);
     const o = await store.getOrder(id);
     if (o && !staff.sees(me, o)) throw httpError(403, `${no} is a ${o.branchName} order.`);
@@ -203,7 +211,11 @@ const actions = {
     const settings = await store.getSettings();
     // read only the days the board can show (advance orders go up to N days ahead), not a fixed 300 orders: less database traffic
     const days = Math.max(4, (Number(settings.advance?.days) || 0) + 1, (Number(settings.pickup?.days) || 0) + 1);
-    const orders = (await store.ordersBetween(Date.now() - days * 86400000, Date.now())).reverse(); // newest first
+    // every open screen shares one read until something changes (the change counter `ver` goes up on every save)
+    if (!(boardCache.ver === ver && boardCache.days === days && Date.now() - boardCache.at < 5 * 60000)) {
+      boardCache = { ver, days, at: Date.now(), orders: (await store.ordersBetween(Date.now() - days * 86400000, Date.now())).reverse() }; // newest first
+    }
+    const orders = [...boardCache.orders];
     const stale = orders.filter((o) => ['ASSIGNING_DRIVER', 'ON_GOING', 'PICKED_UP'].includes(o.delivery?.status) && Date.now() - (o.delivery.checkedAt || o.delivery.bookedAt || 0) > 5 * 60000).slice(0, 3);
     for (const o of stale) { try { orders[orders.indexOf(o)] = await refreshDelivery(o); } catch (e) { console.warn('board refresh failed', o.no, e.message); } }
     // unpaid checkouts from the last 6 hours: ask Billplz in case its payment notice never arrived
@@ -282,6 +294,7 @@ const actions = {
   async 'order.cancel'(b, req, me) {
     const o = await getOrderOr404(b.id);
     if (o.cancelledAt) throw httpError(400, 'Already cancelled.');
+    await closeUnpaid(o, me, !!b.force);
     await stopLalamove(o, me, 'order cancelled', !!b.force);
     o.cancelledAt = Date.now(); o.cancelReason = str(b.reason, 200);
     await reverseOrder(o);
@@ -381,7 +394,8 @@ const actions = {
     const before = o.totalSen;
     o.originalTotalSen ??= o.totalSen;
     o.subtotalSen = o.items.reduce((sum, it) => sum + it.lineSen, 0);
-    o.discountSen = Math.min(o.discountSen || 0, o.subtotalSen);
+    if (o.discounts?.length) { o.discounts = rediscount(o.discounts, o.subtotalSen); o.discountSen = o.discounts.reduce((s, d) => s + d.sen, 0); } // 10% off stays 10% of the new subtotal
+    else o.discountSen = Math.min(o.discountSen || 0, o.subtotalSen);
     o.totalSen = o.subtotalSen - o.discountSen - (o.pointsSen || 0) + (o.smallOrderSen || 0) + (o.deliverySen || 0);
     if (o.totalSen !== before) ch.push(`total RM${rm(before)} → RM${rm(o.totalSen)}`);
     // counted stock follows the new amounts on paid orders
@@ -395,6 +409,7 @@ const actions = {
   async 'order.delete'(b, req, me) {
     const o = await getOrderOr404(b.id);
     if (o.deletedAt) throw httpError(400, 'Already deleted.');
+    await closeUnpaid(o, me, !!b.force);
     await stopLalamove(o, me, 'order deleted', !!b.force);
     await reverseOrder(o);
     const reason = str(b.reason, 200);
@@ -592,7 +607,7 @@ const actions = {
       shopName: str(s.shopName, 60) || cur.shopName,
       whatsapp: String(normalizePhone(s.whatsapp) || cur.whatsapp).replace('+', ''),
       whatsappSet: true, pickupWeek: true,
-      acceptingOrders: s.acceptingOrders !== false,
+      acceptingOrders: cur.acceptingOrders, // only the Home switch changes this (an old Settings copy must not turn ordering back on)
       hours: {
         open: hhmm(s.hours?.open, cur.hours.open), close: hhmm(s.hours?.close, cur.hours.close), closedDays: (s.hours?.closedDays || []).map(Number).filter((d) => d >= 0 && d <= 6),
         // days with their own hours, e.g. { 0: { open: '09:00', close: '13:00' } } for a short Sunday

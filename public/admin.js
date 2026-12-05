@@ -17,6 +17,7 @@
   const prettyPhone = (p) => String(p || '').replace(/^\+60/, '0');
   const FAIL = ['BOOKING_FAILED', 'CANCELED', 'CANCELLED', 'REJECTED', 'EXPIRED', 'NOT_FOUND'];
   let token = ls.get('afm_admin');
+  let menuVer = ''; // set from the server's menu replies (see api)
   let me = (() => { try { return JSON.parse(ls.get('afm_admin_me') || 'null'); } catch { return null; } })();
   const isSuper = () => me?.role === 'super';
 
@@ -26,6 +27,7 @@
     const d = await r.json().catch(() => ({}));
     if (r.status === 401 && action !== 'login') { showLogin(); throw new Error(d.error || 'Please log in'); }
     if (!r.ok) { const e = new Error(d.error || 'Something went wrong'); e.status = r.status; throw e; }
+    if (d.menuVer) menuVer = d.menuVer; // which copy of the menu this screen has (see products.save)
     return d;
   }
   async function busy(btn, fn) {
@@ -112,12 +114,12 @@
   $('#soundBtn').addEventListener('click', () => { sound = !sound; ls.set('afm_sound', sound ? '1' : null); paintSound(); if (sound) chime(); });
 
   // quick = the timer's check: one tiny request that only says "nothing changed" (keeps database use low).
-  // A full reload still happens at least every 5 minutes, and straight away when anything changed.
+  // A full reload still happens at least every 15 minutes, and straight away when anything changed.
   let ver = 0; let lastFull = 0; let lastPoll = 0;
   async function loadHome(quick) {
     try {
       lastPoll = Date.now();
-      const d = await api('home', quick === true && ver && Date.now() - lastFull < 5 * 60000 ? { since: ver } : {});
+      const d = await api('home', quick === true && ver && Date.now() - lastFull < 15 * 60000 ? { since: ver } : {});
       if (d.unchanged) { renderBoard(); return; }
       ver = d.ver || 0; lastFull = Date.now();
       const fresh = [];
@@ -505,7 +507,7 @@
     const i = e.target.dataset.avail; if (i == null) return;
     const p = products[i];
     if (!p.id) { p.available = e.target.checked; markDirty(); return renderProducts(); }
-    try { const fresh = (await api('products.toggle', { id: p.id, available: e.target.checked })).products; const f = fresh.find((x) => x.id === p.id); p.available = f.available; renderProducts(); toast(`${p.name}: ${p.available ? 'on sale' : 'sold out'}`); }
+    try { const fresh = (await api('products.toggle', { id: p.id, available: e.target.checked, menuVer })).products; const f = fresh.find((x) => x.id === p.id); p.available = f.available; renderProducts(); toast(`${p.name}: ${p.available ? 'on sale' : 'sold out'}`); }
     catch (err) { toast(err.message); e.target.checked = !e.target.checked; }
   });
   $('#menuList').addEventListener('click', (e) => {
@@ -604,7 +606,7 @@
     $('#pOptAdd').onclick = () => { p.options = [...(p.options || []), { name: '', choices: '', required: true }]; markDirty(); editProduct(i); body.querySelector('#pOpts .optrow:last-child [data-ok="name"]')?.focus(); };
     body.querySelectorAll('[data-orm]').forEach((b) => (b.onclick = () => { p.options.splice(Number(b.dataset.orm), 1); markDirty(); editProduct(i); }));
     $('#pPhoto').onclick = () => { if (!p.id) return toast('Save the new item first, then add its photo.'); photoFor = p.id; $('#photoFile').value = ''; $('#photoFile').click(); };
-    if ($('#pNoPhoto')) $('#pNoPhoto').onclick = (e) => confirm(`Remove the photo of ${p.name}?`) && busy(e.target, async () => { mergeImages((await api('products.imageRemove', { id: p.id })).products); editProduct(i); });
+    if ($('#pNoPhoto')) $('#pNoPhoto').onclick = (e) => confirm(`Remove the photo of ${p.name}?`) && busy(e.target, async () => { mergeImages((await api('products.imageRemove', { id: p.id, menuVer })).products); editProduct(i); });
     body.querySelectorAll('[data-pstocksave]').forEach((btn) => (btn.onclick = () => askStock(p, btn.dataset.pstocksave, body.querySelector(`[data-pstock="${btn.dataset.pstocksave}"]`).value)));
     $('#pDel').onclick = () => { if (confirm(`Delete ${p.name}? Click Save changes afterwards.`)) { products.splice(i, 1); markDirty(); renderProducts(); closeDrawer(); } };
     body.querySelectorAll('[data-mv]').forEach((b) => (b.onclick = () => { const j = i + Number(b.dataset.mv); if (j < 0 || j >= products.length) return; [products[i], products[j]] = [products[j], products[i]]; markDirty(); renderProducts(); editProduct(j); }));
@@ -631,7 +633,7 @@
     const f = $('#photoFile').files[0]; if (!f || !photoFor) return;
     toast('Uploading photo…');
     try {
-      const dataUrl = await resizePhoto(f); mergeImages((await api('products.image', { id: photoFor, dataUrl })).products); toast('Photo saved. It shows on the shop now.');
+      const dataUrl = await resizePhoto(f); mergeImages((await api('products.image', { id: photoFor, dataUrl, menuVer })).products); toast('Photo saved. It shows on the shop now.');
       const i = products.findIndex((p) => p.id === photoFor); if (i >= 0 && $('#drawer').classList.contains('show')) editProduct(i);
     } catch (err) { toast(err.message); }
     photoFor = null;
@@ -652,7 +654,7 @@
     products.push({ category: products.at(-1)?.category || 'Other', name: '', note: '', price: 0, unit: 'kg', step: 0.5, min: 0.5, cutModes: [], cooking: false, stock: null, image: '', available: true });
     markDirty(); renderProducts(); editProduct(products.length - 1);
   });
-  async function saveProducts(btn, msg) { return busy(btn, async () => { products = (await api('products.save', { products })).products; dirty = false; renderProducts(); toast(msg || 'Menu saved. The shop is updated.'); }); }
+  async function saveProducts(btn, msg) { return busy(btn, async () => { products = (await api('products.save', { products, menuVer })).products; dirty = false; renderProducts(); toast(msg || 'Menu saved. The shop is updated.'); }); }
   $('#saveProducts').addEventListener('click', (e) => saveProducts(e.target));
   window.addEventListener('beforeunload', (e) => { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
 

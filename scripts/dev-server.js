@@ -1,6 +1,6 @@
 // Local demo server: `npm run dev` → http://localhost:3000 (dashboard: /admin.html, passcode 1234)
 // Runs the real API code with an in-memory database and FAKE Billplz, Lalamove and PrintNode,
-// so you can try the full order flow without any accounts. Never used on Vercel.
+// so you can try the full order flow without any accounts. Never used in production.
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
@@ -178,7 +178,7 @@ const server = http.createServer(async (req, res) => {
     if ((m = u.pathname.match(/^\/__mock\/lalamove\/advance\/(\d+)$/))) return await mockAdvance(req, res, m[1]);
     if (u.pathname === '/__mock/calls') { res.setHeader('Content-Type', 'application/json'); return res.end(JSON.stringify({ calls: mock.calls, llm: [...mock.llm.values()].map((o) => ({ orderId: o.orderId, status: o.status, remarks: o.remarks, metadata: o.metadata, tier: o.tier, priorityFee: o.priorityFee || '', changedDriver: o.changedDriver || '', driverId: o.driverId })) })); }
     // demo: a booking Lalamove doesn't know (like one made with sandbox keys before going live)
-    if ((m = u.pathname.match(/^\/__mock\/age\/([\w-]+)\/(\d+)$/))) { const o = await store.getOrder(m[1]); o.createdAt -= Number(m[2]) * 60000; await store.saveOrder(o); res.setHeader('Content-Type', 'application/json'); return res.end('{"ok":true}'); }
+    if ((m = u.pathname.match(/^\/__mock\/age\/([\w-]+)\/(\d+)$/))) { const o = await store.getOrder(m[1]); o.createdAt -= Number(m[2]) * 60000; await store.saveOrder(o); await require('../lib/db').zadd('orders', o.createdAt, o.id); res.setHeader('Content-Type', 'application/json'); return res.end('{"ok":true}'); }
     if (u.pathname === '/__mock/sweep') { res.setHeader('Content-Type', 'application/json'); return res.end(JSON.stringify({ due: await require('../lib/fulfil').expireUnpaid(`http://localhost:${PORT}`) })); }
     if (u.pathname === '/__mock/alerts') { res.setHeader('Content-Type', 'application/json'); return res.end(JSON.stringify(staffAlerts)); }
     if (u.pathname === '/__mock/realert') { const al = require('../lib/alerts'); res.setHeader('Content-Type', 'application/json'); return res.end(JSON.stringify({ sent: await al.tick(true), pending: [...al.pending.keys()] })); }
@@ -193,7 +193,7 @@ const server = http.createServer(async (req, res) => {
       if (!fs.existsSync(file)) { res.statusCode = 404; return res.end('not found'); }
       return await require(file)(req, res);
     }
-    let p = path.join(__dirname, '..', 'public', decodeURIComponent(u.pathname === '/' ? '/index.html' : u.pathname));
+    let p; try { p = path.join(__dirname, '..', 'public', decodeURIComponent(u.pathname === '/' ? '/index.html' : u.pathname)); } catch { res.statusCode = 400; return res.end(); }
     if (!p.startsWith(path.join(__dirname, '..', 'public')) || !fs.existsSync(p) || fs.statSync(p).isDirectory()) { res.statusCode = 404; return res.end('Not found'); }
     res.setHeader('Content-Type', TYPES[path.extname(p)] || 'application/octet-stream');
     fs.createReadStream(p).pipe(res);

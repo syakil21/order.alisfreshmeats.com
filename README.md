@@ -1,6 +1,6 @@
 # Ali's Fresh Meats: online ordering
 
-Customer shop + Billplz payment + automatic Lalamove booking + automatic label printing (Clabel CT221B via PrintNode) + staff dashboard. Runs on Hostinger (Node.js app, entry `server.js`) or Vercel, with Upstash Redis as the database.
+Customer shop + Billplz payment + automatic Lalamove booking + automatic label printing (Clabel CT221B via PrintNode) + staff dashboard. Runs on Hostinger (Node.js app, entry `server.js`), with Upstash Redis as the database.
 
 **Setup:** see [SETUP.md](SETUP.md).
 

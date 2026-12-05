@@ -146,15 +146,10 @@ r = priceCart({ items: [{ productId: 'lamb-chop-shoulder-slices', qty: 1, cut: {
 assert.ok(/how many pieces/.test(r.errors[0]));
 r = priceCart({ items: [{ productId: 'head', qty: 5 }, { productId: 'lamb-shank', qty: 10 }], products: SEED_PRODUCTS, coupons: {}, customers: {}, settings: S });
 assert.deepStrictEqual(r.errors, [], 'no per-order limit when stock is not counted');
-const withStock = (id, stock) => SEED_PRODUCTS.map((p) => (p.id === id ? { ...p, stock } : { ...p, stock: null }));
-r = priceCart({ items: [{ productId: 'head', qty: 3 }], products: withStock('head', 2), coupons: {}, customers: {}, settings: S });
-assert.strictEqual(r.errors[0], 'Head: only 2 sets left.');
-r = priceCart({ items: [{ productId: 'lamb-shank', qty: 2, cut: { by: 'size', size: '2 inch' } }, { productId: 'lamb-shank', qty: 2 }], products: withStock('lamb-shank', 3.5), coupons: {}, customers: {}, settings: S });
-assert.strictEqual(r.errors[0], 'Lamb Shank: only 3.5 kg left.', 'stock counts all lines of a product');
-r = priceCart({ items: [{ productId: 'brain', qty: 1 }], products: withStock('brain', 0), coupons: {}, customers: {}, settings: S });
-assert.strictEqual(r.errors[0], 'Brain is sold out.');
-r = priceCart({ items: [{ productId: 'brain', qty: 4 }], products: withStock('brain', 4), coupons: {}, customers: {}, settings: S });
-assert.deepStrictEqual(r.errors, [], 'exactly the stock is fine');
+// stock is checked per shop (stockErrors), after the cart is priced
+const withStock = (id, left) => SEED_PRODUCTS.map((p) => (p.id === id ? { ...p, stockBy: { selayang: left } } : p));
+assert.deepStrictEqual(stockErrors([{ productId: 'lamb-shank', qty: 2 }, { productId: 'lamb-shank', qty: 2 }], withStock('lamb-shank', 3.5), SEL), ['Lamb Shank: only 3.5 kg left at our Selayang shop.'], 'stock counts all lines of a product');
+assert.deepStrictEqual(stockErrors([{ productId: 'brain', qty: 4 }], withStock('brain', 4), SEL), [], 'exactly the stock is fine');
 r = priceCart({ items: [{ productId: 'head', qty: 1 }, { productId: 'mutton-chops', qty: 1 }, { productId: 'lamb-shank', qty: 1 }], products: SEED_PRODUCTS, coupons: {}, customers: {}, settings: S });
 assert.deepStrictEqual(r.lines.map((l) => l.category), ['Local Fresh Meat', 'Imported Mutton', 'Lamb Selection'], 'meat type saved on each line');
 console.log('✓ Marrow 2/3 pcs, slices by count or thickness, stock limits');
@@ -322,6 +317,43 @@ const { PDFDocument } = require('pdf-lib');
     assert.strictEqual(t.title, "Today's sales: RM450.50");
     assert.strictEqual(t.body, '3 orders (2 delivery, 1 pickup) · Selayang RM300.50 · Brickfields RM150.00 · ▲ 13% vs the day before · 1 checkout not paid');
     console.log('✓ End-of-day summary');
+
+    // ---- staff sessions and which phones get staff alerts ----
+    const db = require('../lib/db'); const staff = require('../lib/staff');
+    process.env.ADMIN_PASSCODE = 'owner-pass-123';
+    const ali = await staff.save({ name: 'Ali', password: 'alipass99', role: 'staff', branches: ['selayang'] });
+    await staff.save({ name: 'Mira', password: 'mirapass99', role: 'super' });
+    const sess = await staff.login('ali', 'alipass99');
+    assert.ok(sess.fp && (await staff.current(sess)).name === 'Ali' && !('fp' in (await staff.current(sess))));
+    await staff.save({ id: ali.id, name: 'Ali', role: 'staff', branches: ['selayang'] });
+    assert.ok(await staff.current(sess), 'editing without a new password keeps the session');
+    await staff.save({ id: ali.id, name: 'Ali', password: 'alipass100', role: 'staff', branches: ['selayang'] });
+    assert.strictEqual(await staff.current(sess), null, 'a new password ends old sessions');
+    const owner = await staff.login('Syakil', 'owner-pass-123');
+    assert.deepStrictEqual(await staff.current(owner), { id: 'owner', name: 'Syakil', role: 'super', branches: [] });
+    process.env.ADMIN_PASSCODE = 'changed-pass-456';
+    assert.strictEqual(await staff.current(owner), null, 'a new owner passcode ends owner sessions');
+    assert.strictEqual(await staff.current({ id: ali.id, role: 'staff' }), null, 'sessions from before fingerprints are logged out');
+
+    const webpush = require('web-push'); const push = require('../lib/push');
+    let got = []; webpush.sendNotification = async (sub) => { got.push(sub.endpoint.split('/').pop()); };
+    const sub = (n) => ({ endpoint: `https://push.example/${n}`, keys: { p256dh: 'k', auth: 'a' } });
+    const mira = (await staff.list()).find((u) => u.name === 'Mira');
+    await push.save(sub('ali'), { staff: true, branches: ['selayang'], staffId: ali.id });
+    await push.save(sub('mira'), { staff: true, isSuper: true, staffId: mira.id });
+    await push.save(sub('owner'), { staff: true, isSuper: true, staffId: 'owner' });
+    await push.save(sub('legacy'), { staff: true, branches: ['brickfields'] });
+    const legacyOld = await push.save(sub('legacy-old'), { staff: true });
+    await db.set(`psub:${legacyOld}`, { ...(await db.get(`psub:${legacyOld}`)), updatedAt: Date.now() - 15 * 86400000 });
+    const to = async (...a) => { got = []; await push.notifyStaff({ title: 't' }, ...a); return got.sort().join(','); };
+    assert.strictEqual(await to('selayang'), 'ali,mira,owner');
+    assert.strictEqual(await to('brickfields'), 'legacy,mira,owner');
+    assert.strictEqual(await to(null, { superOnly: true }), 'mira,owner');
+    await staff.save({ id: ali.id, name: 'Ali', role: 'staff', active: false, branches: ['selayang'] });
+    await staff.save({ id: mira.id, name: 'Mira', role: 'staff', branches: ['brickfields'] });
+    assert.strictEqual(await to('selayang'), 'owner', 'turned-off account and changed branch apply at once');
+    assert.strictEqual(await to(null, { superOnly: true }), 'owner', 'no longer super: no sales summary');
+    console.log('✓ Staff sessions end on password change; alerts follow the live staff accounts');
   }
   console.log('All core tests passed');
 })().catch((e) => { console.error(e); process.exit(1); });

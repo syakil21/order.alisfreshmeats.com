@@ -280,6 +280,8 @@ const HOME = { lat: 3.2080, lng: 101.6370, text: '12 Jalan Kepong Baru, 52100 Ku
   await a.click('#boardTabs [data-board="later"]');
   ok(/For later/.test(await a.textContent('#boardTabs')) && (await a.textContent('#board')).includes(o4.no) && /Lalamove booked for/.test(await a.textContent('#board')), 'dashboard "For later" tab lists the advance order: "Lalamove booked for …"');
   await a.screenshot({ path: `${OUT}/25-for-later.png` });
+  await fetch(`${B}/__mock/age/${o4.id}/${5 * 24 * 60}`); // ordered 5 days before its delivery day
+  ok((await A('home')).d.orders.some((x) => x.id === o4.id), 'an advance order placed 5 days ago is still on the board');
   ok(/2 orders need attention/.test(bar) && bar.includes(o1.no) && bar.includes(o2.no), 'red bar on Home: "2 orders need attention" with both order numbers');
   await a.screenshot({ path: `${OUT}/22-attention-bar.png` });
   await a.click('#attnBar');
@@ -295,9 +297,36 @@ const HOME = { lat: 3.2080, lng: 101.6370, text: '12 Jalan Kepong Baru, 52100 Ku
   await a.waitForFunction(() => document.querySelector('[name="smallOrder.feeRM"]').value !== '');
   ok(await a.inputValue('[name="smallOrder.feeRM"]') === '1.25' && await a.inputValue('[name="smallOrder.belowRM"]') === '50' && await a.isChecked('[name="preorder.enabled"]') && await a.isChecked('[name="dailySummary.enabled"]'), 'Settings: fee RM1.25 below RM50, orders while closed and daily summary are on');
   // staff cannot export or see sales
-  await A('staff.save', { user: { name: 'Kumar', password: 'pass1', role: 'staff', branches: ['brickfields'] } });
-  const stok = (await J('/api/admin', { action: 'login', name: 'Kumar', password: 'pass1' })).d.token;
+  await A('staff.save', { user: { name: 'Kumar', password: 'kumarpass1', role: 'staff', branches: ['brickfields'] } });
+  const stok = (await J('/api/admin', { action: 'login', name: 'Kumar', password: 'kumarpass1' })).d.token;
   ok((await A('orders.export', { range: 'today' }, stok)).status === 403, 'normal staff cannot download the spreadsheet');
+
+  // ---------- menu saved from an old copy ----------
+  let menu = (await A('products.get')).d;
+  const tg = await A('products.toggle', { id: 'feet', available: false, menuVer: menu.menuVer }); // this screen's own change
+  ok((await A('products.save', { products: menu.products.map((p) => p.id === 'feet' ? { ...p, available: false } : p), menuVer: tg.d.menuVer })).status === 200, 'own sold-out switch, then Save menu: saved');
+  menu = (await A('products.get')).d;
+  await A('products.toggle', { id: 'feet', available: true }, stok); // a branch phone marks it back on sale meanwhile
+  const stale = await A('products.save', { products: menu.products, menuVer: menu.menuVer });
+  ok(stale.status === 409 && (await G('/api/catalog')).products.some((p) => p.id === 'feet'), `saving an old copy of the menu is refused and the sold-out switch stays: "${stale.d.error}"`);
+
+  // ---------- login safety ----------
+  const L = async (body, from) => { const r = await fetch(B + '/api/admin', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': from }, body: JSON.stringify({ action: 'login', ...body }) }); return { status: r.status, d: await r.json() }; };
+  const k2 = await L({ name: 'Kumar', password: 'kumarpass1' }, '10.9.0.1');
+  ok(k2.status === 200 && !('fp' in k2.d.me) && !('fp' in (await A('me', {}, stok)).d.me), 'the password fingerprint never reaches the browser');
+  const short = await A('staff.save', { user: { name: 'Ravi', password: 'short7c', role: 'staff' } });
+  ok(short.status === 400 && /8 characters/.test(short.d.error), `staff passwords need at least 8 characters: "${short.d.error}"`);
+  const kid = (await A('staff.list')).d.staff.find((u) => u.name === 'Kumar').id;
+  await A('staff.save', { user: { id: kid, name: 'Kumar', role: 'staff', branches: ['brickfields'] } });
+  ok((await A('me', {}, stok)).status === 200, 'editing a staff member without a new password keeps them logged in');
+  await A('staff.save', { user: { id: kid, name: 'Kumar', password: 'kumarpass2', role: 'staff', branches: ['brickfields'] } });
+  ok((await A('me', {}, stok)).status === 401 && (await A('me', {}, k2.d.token)).status === 401, 'a new password logs that person out on every phone');
+  for (let i = 0; i < 10; i++) await L({ name: 'Kumar', password: 'guess' + i }, `10.9.1.${i}`); // a new fake IP each try
+  const locked = await L({ name: 'Kumar', password: 'kumarpass2' }, '10.9.2.1');
+  ok(locked.status === 429, `10 wrong tries on one name lock it for 15 minutes, whatever the IP: ${locked.status}`);
+  ok((await A('me')).status === 200, 'the owner stays logged in meanwhile');
+  const bad = await fetch(B + '/%ff');
+  ok(bad.status === 400 && (await G('/api/catalog')).products?.length > 0, `a broken link (/%ff) gets ${bad.status} and the server keeps running`);
 
   // ---------- members only + order confirmation ----------
   let cur = (await A('settings.get')).d.settings;

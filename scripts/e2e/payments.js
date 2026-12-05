@@ -15,6 +15,7 @@ const errors = []; const ok = (c, m) => { if (!c) errors.push(m); console.log(c 
   ok(Bo.orderId !== A.orderId && oa.payment.status === 'replaced' && oa.summary.stageText === `Not paid, replaced by ${(await J('/api/admin', { action: 'order.get', id: Bo.orderId }, login0.d.token)).d.order.no}`, 'changed cart: new order, earlier try marked "Not paid, replaced by …"');
   const oldPage = await (await fetch(`${B}/api/order?id=${A.orderId}&t=${A.token}`)).json();
   ok(oldPage.replacedBy && /order\.html/.test(oldPage.replacedBy.link), 'old order link points the customer to the new order');
+  ok(oa.log.some((l) => /payment link closed/.test(l.text || l.msg || l)), 'the earlier try\'s payment link is closed, so it cannot be paid as well');
   const C = await (async () => (await J('/api/checkout', { items: [{ productId: 'boneless-meat', qty: 2 }], fulfilment: 'pickup', pickupBranchId: q.branch.id, pickupAt: q.pickupSlots[0].at, customer: { name: 'Other', phone: '0126667777' }, address: {} })).d)();
   const billOf = (o) => o.paymentUrl.split('/').pop();
   // B paid at Billplz but the notice never arrived → order page check marks it paid
@@ -25,7 +26,7 @@ const errors = []; const ok = (c, m) => { if (!c) errors.push(m); console.log(c 
   const login = await J('/api/admin', { action: 'login', name: 'Syakil', password: '1234' });
   const tok = login.d.token;
   const cp = await J('/api/admin', { action: 'order.checkPayment', id: A.orderId }, tok);
-  ok(cp.d.billState === 'due' && cp.d.paidInstead?.no === ob.no, `check payment: A is due, customer paid ${cp.d.paidInstead?.no} instead`);
+  ok(cp.d.billState === 'deleted' && cp.d.paidInstead?.no === ob.no, `check payment: A's payment link was closed when it was replaced, customer paid ${cp.d.paidInstead?.no} instead`);
   const oa2 = (await J('/api/admin', { action: 'order.get', id: A.orderId }, tok)).d.order;
   ok(oa2.payment.status === 'replaced', 'earlier try stays "replaced" (not paid)');
   // C: paid, then a notice with a wrong X Signature arrives → not trusted, re-checked with Billplz → paid

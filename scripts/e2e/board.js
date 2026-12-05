@@ -339,11 +339,11 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
   // staff account
   await admin.click('.nav [data-tab="staff"]'); await admin.waitForSelector('#staffForm');
-  await admin.fill('#staffForm [name="name"]', 'Aminah'); await admin.fill('#staffForm [name="password"]', '4321'); await admin.click('#saveStaff');
+  await admin.fill('#staffForm [name="name"]', 'Aminah'); await admin.fill('#staffForm [name="password"]', 'aminah4321'); await admin.click('#saveStaff');
   await admin.waitForSelector('#staffRows:has-text("Aminah")');
   await admin.screenshot({ path: `${OUT}/24-admin-staff.png` });
   const sctx = await browser.newContext({ viewport: { width: 1280, height: 860 } }); const st = await sctx.newPage(); watch(st, 'staff');
-  await st.goto(B + '/admin.html'); await st.fill('#lname', 'aminah'); await st.fill('#pass', '4321'); await st.click('#loginForm button');
+  await st.goto(B + '/admin.html'); await st.fill('#lname', 'aminah'); await st.fill('#pass', 'aminah4321'); await st.click('#loginForm button');
   await st.waitForSelector('#storeTitle');
   const navTxt = await st.textContent('#nav');
   ok(/Home/.test(navTxt) && /Menu/.test(navTxt) && !/Insights|Settings|Customers|Staff|Activity/.test(navTxt), 'staff: only Home and Menu');
@@ -364,11 +364,11 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   answers.push('5'); await st.click('.mi:has-text("Brain") [data-br="selayang"]'); await st.waitForSelector('.mi:has-text("Brain") [data-br="selayang"]:has-text("Selayang 5 pcs")');
   ok(true, 'staff can update stock');
   // branch-only staff: Siti works at Brickfields, all test orders are Selayang
-  await admin.click('#resetStaff'); await admin.fill('#staffForm [name="name"]', 'Siti'); await admin.fill('#staffForm [name="password"]', '5555');
+  await admin.click('#resetStaff'); await admin.fill('#staffForm [name="name"]', 'Siti'); await admin.fill('#staffForm [name="password"]', 'siti55555');
   await admin.selectOption('#staffForm [name="branch"]', 'brickfields'); await admin.click('#saveStaff'); await admin.waitForSelector('#staffRows:has-text("Siti")');
   ok(/Siti.*Staff.*Brickfields/.test((await admin.textContent('#staffRows')).replace(/\s+/g, ' ')), 'staff Siti limited to Brickfields');
   const bctx = await browser.newContext({ viewport: { width: 1280, height: 860 } }); const bp = await bctx.newPage(); watch(bp, 'siti');
-  await bp.goto(B + '/admin.html'); await bp.fill('#lname', 'Siti'); await bp.fill('#pass', '5555'); await bp.click('#loginForm button'); await bp.waitForSelector('#storeTitle');
+  await bp.goto(B + '/admin.html'); await bp.fill('#lname', 'Siti'); await bp.fill('#pass', 'siti55555'); await bp.click('#loginForm button'); await bp.waitForSelector('#storeTitle');
   await bp.click('[data-board="all"]'); await bp.waitForSelector('#board .empty');
   ok(/Brickfields/.test(await bp.textContent('#whoami')) && (await bp.$$('#board .oc')).length === 0, 'Brickfields staff sees no Selayang orders');
   const sTok = await bp.evaluate(() => localStorage.getItem('afm_admin'));

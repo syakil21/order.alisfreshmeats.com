@@ -47,7 +47,7 @@ module.exports = handler(async (req, res) => {
   // otherwise mark the earlier unpaid checkout(s) as replaced so they don't look like missing payments.
   const sig = JSON.stringify([q.lines.map((l) => [l.productId, l.qty, l.cut || null]), q.fulfilment, q.deliveryOption, q.branch?.id, q.pickupAt || q.deliverAt || '', q.totalSen,
     pickup ? '' : [Number(parseFloat(a.lat).toFixed(5)), Number(parseFloat(a.lng).toFixed(5))]]);
-  const earlier = (await store.listOrders(80)).filter((o) => o.customer?.phone === phone && o.payment?.status === 'pending' && !o.deletedAt && Date.now() - o.createdAt < 2 * 3600000);
+  const earlier = (await store.ordersBetween(Date.now() - 2 * 3600000, Date.now())).reverse().filter((o) => o.customer?.phone === phone && o.payment?.status === 'pending' && !o.deletedAt);
   const same = earlier.find((o) => o.checkoutSig === sig && o.payment.billUrl);
   if (same) {
     try {
@@ -125,8 +125,11 @@ module.exports = handler(async (req, res) => {
   await db.set(`orderno:${order.no}`, order.id);
   for (const o of earlier) {
     if (o.id === order.id || o.payment.status !== 'pending') continue;
+    // close the old payment link, or the customer could pay both (Billplz refuses if it was already paid: then the callback marks it paid)
+    let closed = false;
+    if (o.payment.billId) try { await billplz.deleteBill(o.payment.billId); closed = true; } catch (e) { console.warn('replace: could not close bill', o.no, e.message); }
     o.payment.status = 'replaced'; o.replacedBy = { no: order.no, id: order.id };
-    store.addLog(o, `Not paid: the customer checked out again as ${order.no}`);
+    store.addLog(o, `Not paid: the customer checked out again as ${order.no}${closed ? ', payment link closed' : ''}`);
     await store.saveOrder(o);
   }
   if (member) await db.zadd(`memberorders:${member.id}`, order.createdAt, order.id);

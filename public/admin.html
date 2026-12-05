@@ -380,7 +380,7 @@
           <h2 id="staffFormTitle">Add a staff member</h2>
           <form id="staffForm" class="grid">
             <label class="f">Name<input class="inp" name="name" maxlength="40" placeholder="e.g. Aminah" required></label>
-            <label class="f">Password<input class="inp" name="password" type="text" autocomplete="off" placeholder="at least 4 characters"><small id="pwHint">They log in with their name and this password</small></label>
+            <label class="f">Password<input class="inp" name="password" type="text" autocomplete="off" placeholder="at least 8 characters"><small id="pwHint">They log in with their name and this password</small></label>
             <label class="f">Role<select class="inp" name="role"><option value="staff">Staff</option><option value="super">Super admin</option></select></label>
             <label class="f" id="branchField">Branch<select class="inp" name="branch"><option value="">All branches</option></select><small>Staff only see orders for this branch</small></label>
             <label class="ck" style="align-self:center"><input type="checkbox" name="active" checked> Can log in</label>
@@ -505,6 +505,6 @@
     <div class="drawer" id="drawer"><div class="scrim" data-close></div><div class="panel" id="drawerBody"></div></div>
   </div>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
-  <script src="/admin.js?v=29"></script>
+  <script src="/admin.js?v=30"></script>
 </body>
 </html>

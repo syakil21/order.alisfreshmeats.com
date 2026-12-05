@@ -1,5 +1,4 @@
 // Production server for hosts that run a normal Node.js app (Hostinger Business/Cloud/VPS, etc.).
-// On Vercel this file is not used: Vercel runs api/*.js directly.
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
@@ -27,7 +26,8 @@ const server = http.createServer(async (req, res) => {
     if (!h) { res.statusCode = 404; return res.end('Not found'); }
     return h(req, res);
   }
-  let file = path.normalize(path.join(PUBLIC, decodeURIComponent(u.pathname)));
+  let file;
+  try { file = path.normalize(path.join(PUBLIC, decodeURIComponent(u.pathname))); } catch { res.statusCode = 400; return res.end(); }
   if (!file.startsWith(PUBLIC)) { res.statusCode = 400; return res.end(); }
   if (u.pathname === '/' || (fs.existsSync(file) && fs.statSync(file).isDirectory())) file = path.join(file, 'index.html');
   if (!path.extname(file) && fs.existsSync(file + '.html')) file += '.html';

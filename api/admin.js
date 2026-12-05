@@ -89,11 +89,14 @@ async function stopLalamove(o, me, why, force) {
   }
 }
 const staffLog = (me, msg, extra = {}) => activity.log('staff', `${msg} · ${me?.name || 'staff'}`, { by: me?.name || '', ...extra });
-// Menu for the dashboard: products with stock per branch, and the branches this person handles
-async function productsView(me) {
-  const settings = await store.getSettings();
+// Menu for the dashboard: products with stock per branch, and the branches this person handles.
+// menuVer: saving the menu is refused if it changed on another screen since (e.g. an item marked sold out),
+// so an old copy never overwrites it. Only sent when this screen's copy is known to be up to date.
+const menuVer = (list) => crypto.createHash('sha1').update(JSON.stringify(list)).digest('hex').slice(0, 12);
+async function productsView(me, synced = false) {
+  const settings = await store.getSettings(); const list = await store.getProducts();
   const branches = settings.branches.filter((b) => b.active !== false && staff.sees(me, { branchId: b.id })).map((b) => ({ id: b.id, name: b.name }));
-  return { products: await store.withStock(await store.getProducts(), settings.branches), branches };
+  return { products: await store.withStock(list, settings.branches), branches, ...(synced && { menuVer: menuVer(list) }) };
 }
 async function getOrderOr404(id) { const o = await store.getOrder(id); if (!o) throw httpError(404, 'Order not found'); return o; }
 const MAX_IMAGE_BYTES = 700 * 1024;
@@ -102,13 +105,18 @@ const list = (v, n = 12) => String(Array.isArray(v) ? v.join(',') : v || '').spl
 const actions = {
   async login(b, req, me) {
     if ((await db.incr(`rl:login:${ip(req)}`, 900)) > 10) throw httpError(429, 'Too many tries. Wait 15 minutes.');
+    // the per-IP limit can be dodged with a fake X-Forwarded-For, so also cap wrong tries per name and overall
+    const nameKey = `rl:loginfail:${str(b.name, 40).toLowerCase().replace(/\s+/g, ' ')}`; // same name matching as staff.login
+    const [byName, overall] = (await db.mget([nameKey, 'rl:loginfail'])).map((n) => Number(n) || 0);
+    if (byName >= 10 || overall >= 50) throw httpError(429, 'Too many wrong tries. Wait 15 minutes.');
     if (!process.env.ADMIN_PASSCODE && !(await staff.list()).length) throw httpError(500, 'ADMIN_PASSCODE is not set on the server.');
     const who = await staff.login(str(b.name, 40), String(b.password ?? b.passcode ?? ''));
-    if (!who) throw httpError(401, 'Wrong name or password.');
+    if (!who) { await Promise.all([db.incr(nameKey, 900), db.incr('rl:loginfail', 900)]); throw httpError(401, 'Wrong name or password.'); }
     const token = rid(24);
     await db.set(`sess:${token}`, { at: Date.now(), ...who }, { ex: 60 * 60 * 24 * 30 });
     activity.log('staff', `${who.name} logged in (${who.role === 'super' ? 'super admin' : 'staff'}, ${ip(req)})`, { by: who.name });
-    return { token, me: who };
+    const { fp: _fp, ...safe } = who;
+    return { token, me: safe };
   },
   async me(b, req, me) {
     const settings = await store.getSettings();
@@ -181,7 +189,7 @@ const actions = {
     // Often the customer went back and paid a second checkout: point staff to it
     let paidInstead = null;
     if (bill.state !== 'paid') {
-      const near = (await store.listOrders(300)).filter((x) => x.id !== o.id && x.customer.phone === o.customer.phone && x.payment.status === 'paid' && Math.abs(x.createdAt - o.createdAt) < 6 * 3600000);
+      const near = (await store.ordersBetween(o.createdAt - 6 * 3600000, o.createdAt + 6 * 3600000)).filter((x) => x.id !== o.id && x.customer.phone === o.customer.phone && x.payment.status === 'paid');
       if (near.length) paidInstead = { no: near[0].no, id: near[0].id, at: near[0].payment.paidAt || near[0].createdAt };
     }
     return { order: detail(o), billState: bill.state, billId: o.payment.billId, paidInstead };
@@ -192,7 +200,10 @@ const actions = {
   async home(b, req, me) {
     const ver = Number(await db.get(store.VER)) || Number(await db.incr(store.VER)); // read first: anything saved after this makes the next quick check reload
     daily.tick().catch(() => {});
-    const [settings, orders, today] = await Promise.all([store.getSettings(), store.listOrders(300), insights({ range: 'today' })]);
+    const settings = await store.getSettings();
+    // read only the days the board can show (advance orders go up to N days ahead), not a fixed 300 orders: less database traffic
+    const days = Math.max(4, (Number(settings.advance?.days) || 0) + 1, (Number(settings.pickup?.days) || 0) + 1);
+    const orders = (await store.ordersBetween(Date.now() - days * 86400000, Date.now())).reverse(); // newest first
     const stale = orders.filter((o) => ['ASSIGNING_DRIVER', 'ON_GOING', 'PICKED_UP'].includes(o.delivery?.status) && Date.now() - (o.delivery.checkedAt || o.delivery.bookedAt || 0) > 5 * 60000).slice(0, 3);
     for (const o of stale) { try { orders[orders.indexOf(o)] = await refreshDelivery(o); } catch (e) { console.warn('board refresh failed', o.no, e.message); } }
     // unpaid checkouts from the last 6 hours: ask Billplz in case its payment notice never arrived
@@ -202,17 +213,20 @@ const actions = {
     const mine = orders.filter((o) => staff.sees(me, o));
     const todays = mine.filter((o) => mytParts(o.createdAt).date === todayDate);
     const paidToday = todays.filter((o) => o.payment.status === 'paid' && !o.cancelledAt);
+    // today's tiles, compared with the same length of time before midnight (as Insights → Today does)
+    const dayStart = Date.parse(`${todayDate}T00:00:00+08:00`); const len = now - dayStart + 1;
+    const today = summarize(todays); const prev = summarize(mine.filter((o) => o.createdAt >= dayStart - len && o.createdAt < dayStart));
     const board = mine.filter((o) => {
       const b = stage(o).board;
       if (b === 'done') return mytParts(o.updatedAt || o.createdAt).date === todayDate;
       if (b === 'unpaid') return now - o.createdAt < 3 * 3600000;
-      return now - o.createdAt < 4 * 86400000;
+      return true;
     }).map(summary);
     return {
       ver,
       store: { open: st.open, preorder: !!st.preorder, message: st.message, acceptingOrders: settings.acceptingOrders, pausedUntil: settings.pausedUntil > now ? settings.pausedUntil : 0, hours: settings.hours },
       today: me?.role === 'super'
-        ? { salesSen: today.salesSen, deliveryChargedSen: today.deliveryChargedSen, collectedSen: today.collectedSen, orders: today.orders, aovSen: today.aovSen, delivery: today.delivery, pickup: today.pickup, prev: today.prev, unpaid: today.unpaid }
+        ? { salesSen: today.salesSen, deliveryChargedSen: today.deliveryChargedSen, collectedSen: today.collectedSen, orders: today.orders, aovSen: today.aovSen, delivery: today.delivery, pickup: today.pickup, prev: { salesSen: prev.salesSen, orders: prev.orders, aovSen: prev.aovSen }, unpaid: today.unpaid }
         : { orders: paidToday.length, delivery: paidToday.filter((o) => o.fulfilment !== 'pickup').length, pickup: paidToday.filter((o) => o.fulfilment === 'pickup').length, unpaid: todays.filter((o) => o.payment.status !== 'paid').length },
       orders: board, now,
     };
@@ -439,10 +453,12 @@ const actions = {
   },
 
   // ---- catalogue ----
-  async 'products.get'(b, req, me) { return productsView(me); },
+  async 'products.get'(b, req, me) { return productsView(me, true); },
   async 'products.save'(b, req, me) {
     if (!Array.isArray(b.products)) throw httpError(400, 'products must be a list');
-    const current = Object.fromEntries((await store.getProducts()).map((p) => [p.id, p]));
+    const before = await store.getProducts();
+    if (b.menuVer !== menuVer(before)) throw httpError(409, 'The menu was changed on another screen (for example an item marked sold out), so your changes were not saved. Open the Menu tab again and redo them.');
+    const current = Object.fromEntries(before.map((p) => [p.id, p]));
     const seen = new Set();
     const list = b.products.map((p, i) => {
       const unit = UNITS[p.unit] ? p.unit : 'kg';
@@ -463,21 +479,21 @@ const actions = {
     // delete photos of removed products
     for (const old of Object.values(current)) if (old.image && !list.some((p) => p.image === old.image)) await db.del(`img:${old.image}`);
     await store.saveProducts(list);
-    return productsView(me);
+    return productsView(me, true);
   },
   async 'products.toggle'(b, req, me) {
-    const products = await store.getProducts();
+    const products = await store.getProducts(); const synced = b.menuVer === menuVer(products);
     const p = products.find((x) => x.id === b.id); if (!p) throw httpError(404, 'Product not found');
     p.available = !!b.available;
     staffLog(me, `${p.name} ${p.available ? 'back on sale' : 'marked sold out'}`);
     await store.saveProducts(products);
-    return productsView(me);
+    return productsView(me, synced);
   },
   async 'products.image'(b, req, me) {
     const m = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(String(b.dataUrl || ''));
     if (!m) throw httpError(400, 'Please upload a JPG, PNG or WebP photo.');
     if (Buffer.byteLength(m[2], 'base64') > MAX_IMAGE_BYTES) throw httpError(400, 'Photo is too large. Please use a smaller photo.');
-    const products = await store.getProducts();
+    const products = await store.getProducts(); const synced = b.menuVer === menuVer(products);
     const p = products.find((x) => x.id === b.id); if (!p) throw httpError(404, 'Save the new product first, then add its photo.');
     const imgId = rid(9);
     await db.set(`img:${imgId}`, { type: m[1], b64: m[2] });
@@ -485,15 +501,15 @@ const actions = {
     p.image = imgId;
     staffLog(me, `Photo changed: ${p.name}`);
     await store.saveProducts(products);
-    return productsView(me);
+    return productsView(me, synced);
   },
   async 'products.imageRemove'(b, req, me) {
-    const products = await store.getProducts();
+    const products = await store.getProducts(); const synced = b.menuVer === menuVer(products);
     const p = products.find((x) => x.id === b.id); if (!p) throw httpError(404, 'Product not found');
     if (p.image) await db.del(`img:${p.image}`);
     p.image = '';
     await store.saveProducts(products);
-    return productsView(me);
+    return productsView(me, synced);
   },
 
   // ---- registered members ----
@@ -677,7 +693,7 @@ const actions = {
   },
   async 'staffPush.save'(b, req, me) {
     if (b.on === false) { if (b.subscription?.endpoint) await push.save(b.subscription, { staff: false }); return { on: false }; }
-    await push.save(b.subscription, { staff: true, branches: me.branches || [], isSuper: me.role === 'super' });
+    await push.save(b.subscription, { staff: true, branches: me.branches || [], isSuper: me.role === 'super', staffId: me.id });
     if (b.quiet) return { on: true }; // the dashboard refreshing who this phone belongs to
     staffLog(me, 'New-order alerts turned on for a staff device');
     await push.notifyStaff({ title: 'New-order alerts are on ✅', body: "This device will be notified when a paid order comes in.", url: '/admin.html', tag: 'staff-test' });

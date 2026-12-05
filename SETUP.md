@@ -10,9 +10,7 @@ Setup takes about an hour. Do the steps in order. Use **sandbox/test** keys for 
 
 ---
 
-## 1. Hosting: Hostinger (or Vercel)
-The app runs on either one. Use **one** of them.
-
+## 1. Hosting: Hostinger
 **Hostinger** (your current host). This needs the **Business** web hosting plan, any **Cloud** plan, or a **VPS**. Premium and Single plans can't run Node.js apps. Check your plan name in hPanel.
 1. Upload everything inside the `alisfreshmeats` folder to a **private** GitHub repository. The top level must show `server.js`, `api`, `lib`, `public` and `package.json`.
 2. hPanel → **Websites → Add website → Node.js Apps** → **Import Git repository**, and choose the repo. Alternatively, upload a zip of the folder without `node_modules`.
@@ -20,15 +18,11 @@ The app runs on either one. Use **one** of them.
 4. For the domain, enter **order.alisfreshmeats.com**. Hostinger requires the subdomain to be its **own website**, not a subfolder, and this leaves your main site untouched. The domain is already with Hostinger, so DNS is handled for you. Make sure SSL (https) is on for the subdomain.
 5. Add the environment variables from step 8, then deploy.
 
-**Vercel** (only if your Hostinger plan can't run Node.js). Import the same GitHub repo in Vercel with Framework **Other**, then add `order.alisfreshmeats.com` under Settings → Domains. At Hostinger → Domains → DNS, add the one **CNAME** record Vercel shows (name `order`). Your main site isn't affected. Vercel's free Hobby plan is for non-commercial use, so a shop needs Pro.
-
 ## 2. Database (Upstash Redis, free tier is enough to start)
 Create a free account at **upstash.com** → **Create Database** (Redis, region Singapore) → **REST API** section. Copy `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` into your environment variables.
-On Vercel you can instead connect Upstash under **Storage**, which adds the keys for you.
 
 ## 3. Domain
-- **Hostinger:** covered in step 1.
-- **Vercel:** add the `order` CNAME record Vercel shows at Hostinger → Domains → DNS.
+Covered in step 1.
 
 ## 4. Billplz (payments)
 1. Until your live account is approved, sign up separately at **billplz-sandbox.com**. The sandbox is a separate account with its own keys.
@@ -71,7 +65,7 @@ Without this key (or if Google rejects it), the checkout uses a free OpenStreetM
 - `SITE_URL=https://order.alisfreshmeats.com`
 - `ADMIN_PASSCODE`: a long passcode for staff
 
-After any change, **redeploy** so it takes effect (Hostinger: the app's **Redeploy** button; Vercel: Deployments → ⋯ → Redeploy).
+After any change, **redeploy** so it takes effect (the app's **Redeploy** button in Hostinger).
 
 ## 9. First login: fill in Settings
 Open `order.alisfreshmeats.com/admin.html` → **Settings**:

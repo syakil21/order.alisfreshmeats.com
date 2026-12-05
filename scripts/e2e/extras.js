@@ -383,6 +383,14 @@ const HOME = { lat: 3.2080, lng: 101.6370, text: '12 Jalan Kepong Baru, 52100 Ku
   await hook({ eventType: 'ORDER_STATUS_CHANGED', data: { order: { orderId: lx } } });
   ok((await dx()).lalamoveOrderId === ly, 'news about the old, replaced delivery is ignored');
 
+  // ---------- a customer changes their password ----------
+  const M = async (body, tok) => { const r = await fetch(B + '/api/member', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '10.9.8.2', ...(tok ? { Authorization: 'Bearer ' + tok } : {}) }, body: JSON.stringify(body) }); return { status: r.status, d: await r.json() }; };
+  const ms1 = (await M({ action: 'signup', name: 'Pw Change', phone: '0121110206', password: 'secret123' })).d.token;
+  const ms2 = (await M({ action: 'login', login: '0121110206', password: 'secret123' })).d.token;
+  const chg = await M({ action: 'password.change', current: 'secret123', next: 'newsecret123' }, ms1);
+  ok(chg.status === 200 && (await M({ action: 'me' }, ms1)).status === 200 && (await M({ action: 'me' }, ms2)).status === 401 && (await M({ action: 'login', login: '0121110206', password: 'newsecret123' })).status === 200,
+    `a customer changes their password: this phone stays logged in, their other phone is logged out (${chg.status} ${chg.d.error || ''})`);
+
   // ---------- members only + order confirmation ----------
   let cur = (await A('settings.get')).d.settings;
   await A('settings.save', { settings: { ...cur, requireMember: true } });

@@ -38,7 +38,7 @@ const authed = {
   me: (b, m) => me(m),
   async logout(b, m, req) { await members.endSession(req); return { ok: true }; },
   async 'profile.save'(b, m) { await members.updateProfile(m, { name: b.name, phone: b.phone, email: b.email }); return me(m); },
-  async 'password.change'(b, m) {
+  async 'password.change'(b, m, req) {
     if (!members.checkPassword(b.current, m)) throw httpError(400, 'Your current password is not correct.');
     await members.setPassword(m, b.next, req); // logs out their other phones, keeps this one
     return { ok: true };

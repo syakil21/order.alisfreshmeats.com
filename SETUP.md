@@ -351,3 +351,17 @@ Sales (Home, Insights, the chart, By branch, the day's summary) = the meat after
 small order fee. The delivery fee is **not** counted: the customer pays it and it goes on to Lalamove. Home shows
 "Not counting RM X delivery paid on to Lalamove"; Insights shows what customers paid in total, including delivery.
 The spreadsheet keeps both columns (Delivery charged, Total) and the Lalamove cost per order.
+
+## Staff app (rings until someone accepts)
+An Android app for the counter phone at each shop: it rings the phone's alarm tone at full volume, vibrates and
+shows a big **ACCEPT** page for every new paid order, over and over, until someone taps ACCEPT (or opens the order
+on any screen). It is the normal dashboard inside, so staff can do everything there too.
+
+1. On the shop phone open **https://github.com/syakil21/order.alisfreshmeats.com/releases/download/staff-app/AliOrders.apk**,
+   install it, and allow "install unknown apps" for the browser when Android asks.
+2. Open **Ali's Orders** and log in with that shop's staff login (it rings only for that shop's orders; the owner login rings for all).
+3. Say yes to notifications, "no battery restrictions" and "full-screen alerts". On Xiaomi, Oppo, Vivo or Realme also turn on **Autostart** for the app.
+4. Keep the phone plugged in at the counter. Test with a small order.
+
+GitHub builds a new APK whenever `android/` changes. Until the `STAFF_KEYSTORE` and `STAFF_KEY_PASS` repo secrets are set,
+every build has a new signing key, so remove the old app before installing a new version.

@@ -1,0 +1,25 @@
+plugins { id 'com.android.application' }
+
+android {
+    namespace 'com.alisfreshmeats.staff'
+    compileSdk 34
+    defaultConfig {
+        applicationId 'com.alisfreshmeats.staff'
+        minSdk 24
+        targetSdk 34
+        versionCode 1
+        versionName '1.0'
+    }
+    // The signing key comes from the build machine (see .github/workflows/staff-app.yml), never from this repo.
+    signingConfigs {
+        shared {
+            storeFile file(System.getenv('SIGN_STORE') ?: 'no-signing-key.keystore')
+            storePassword System.getenv('SIGN_PASS') ?: ''
+            keyAlias 'staff'
+            keyPassword System.getenv('SIGN_PASS') ?: ''
+        }
+    }
+    buildTypes { release { minifyEnabled false; signingConfig signingConfigs.shared } }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+    lint { checkReleaseBuilds false; abortOnError false }
+}

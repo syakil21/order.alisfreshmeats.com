@@ -34,7 +34,7 @@ async function requireSession(req) {
 const STAFF_OK = new Set([
   'logout', 'me', 'home', 'orders.list', 'order.byNo', 'order.get', 'order.reprint', 'order.rebook', 'order.rebookQuote',
   'order.cancelDelivery', 'order.refresh', 'order.checkPayment', 'order.ready', 'order.collected', 'order.undoReady',
-  'order.tip', 'order.changeDriver', 'products.get', 'products.toggle', 'stock.set', 'staffPush.save',
+  'order.tip', 'order.changeDriver', 'products.get', 'products.toggle', 'stock.set', 'staffPush.save', 'branch.close',
 ]);
 
 // short meat-type tag for one-line item lists, as on the sticker: (Local), (Imported), (Lamb)
@@ -236,7 +236,8 @@ const actions = {
     }).map(summary);
     return {
       ver,
-      store: { open: st.open, preorder: !!st.preorder, message: st.message, acceptingOrders: settings.acceptingOrders, pausedUntil: settings.pausedUntil > now ? settings.pausedUntil : 0, hours: settings.hours },
+      store: { open: st.open, preorder: !!st.preorder, message: st.message, acceptingOrders: settings.acceptingOrders, pausedUntil: settings.pausedUntil > now ? settings.pausedUntil : 0, hours: settings.hours,
+        branches: settings.branches.filter((x) => x.active !== false && staff.sees(me, { branchId: x.id })).map((x) => ({ id: x.id, name: x.name, closedUntil: Number(x.closedUntil) > now ? Number(x.closedUntil) : 0 })) },
       today: me?.role === 'super'
         ? { salesSen: today.salesSen, deliveryChargedSen: today.deliveryChargedSen, collectedSen: today.collectedSen, orders: today.orders, aovSen: today.aovSen, delivery: today.delivery, pickup: today.pickup, prev: { salesSen: prev.salesSen, orders: prev.orders, aovSen: prev.aovSen }, unpaid: today.unpaid }
         : { orders: paidToday.length, delivery: paidToday.filter((o) => o.fulfilment !== 'pickup').length, pickup: paidToday.filter((o) => o.fulfilment === 'pickup').length, unpaid: todays.filter((o) => o.payment.status !== 'paid').length },
@@ -258,6 +259,17 @@ const actions = {
     s.pausedUntil = until; s.acceptingOrders = true;
     await store.saveSettings(s);
     staffLog(me, `Online ordering paused ${what} (until ${fmtTime(until)})`);
+    return actions.home(b, req, me);
+  },
+  // Staff close their own shop early ("closed for today"): no orders for it until midnight. Nearby deliveries go to
+  // another open shop; when every shop is closed customers can only order ahead. b.open: open again now.
+  async 'branch.close'(b, req, me) {
+    const s = await store.getSettings();
+    const br = s.branches.find((x) => x.id === b.branchId); if (!br) throw httpError(400, 'Choose the shop.');
+    if (!staff.sees(me, { branchId: br.id })) throw httpError(403, 'You can only close your own shop.');
+    br.closedUntil = b.open ? 0 : Date.parse(`${mytParts(Date.now() + 86400000).date}T00:00:00+08:00`);
+    await store.saveSettings(s);
+    staffLog(me, b.open ? `${br.name} taking orders again` : `${br.name} closed for the rest of today`);
     return actions.home(b, req, me);
   },
   async 'store.setOpen'(b, req, me) {
@@ -647,14 +659,15 @@ const actions = {
         maxPct: Math.max(0, Math.min(100, num(s.loyalty?.maxPct, cur.loyalty.maxPct))),
       },
       label: { widthMm: Math.min(150, Math.max(15, num(s.label?.widthMm, 50))), heightMm: Math.min(150, Math.max(15, num(s.label?.heightMm, 30))), perItem: !!s.label?.perItem, rotate90: !!s.label?.rotate90, flip: !!s.label?.flip, qr: !!s.label?.qr, sizeSet: true },
-      branches: (Array.isArray(s.branches) ? s.branches : cur.branches).map((br) => ({
-        id: br.id ? slug(br.id) : slug(br.name), name: str(br.name, 60), address: str(br.address, 300),
+      branches: (Array.isArray(s.branches) ? s.branches : cur.branches).map((br) => { const id = br.id ? slug(br.id) : slug(br.name); return {
+        id, name: str(br.name, 60), address: str(br.address, 300),
+        closedUntil: Number(cur.branches.find((c) => c.id === id)?.closedUntil) || 0, // only the shop's Close button changes this
         lat: isFinite(parseFloat(br.lat)) ? String(parseFloat(br.lat)) : '', lng: isFinite(parseFloat(br.lng)) ? String(parseFloat(br.lng)) : '',
         phone: normalizePhone(br.phone) || '', printerId: str(br.printerId, 20).replace(/\D/g, ''), active: br.active !== false,
         radiusKm: Math.min(300, Math.max(1, num(br.radiusKm, 50))),
         // the shop's own page on Google Maps (Share → Copy link). Only Google links are kept.
         mapsUrl: /^https:\/\/(maps\.app\.goo\.gl|goo\.gl|g\.co|share\.google|(www\.|maps\.)?google\.[a-z.]+)\//i.test(str(br.mapsUrl, 500)) ? str(br.mapsUrl, 500) : '',
-      })).filter((br) => br.name),
+      }; }).filter((br) => br.name),
     };
     for (const br of next.branches) if (br.active && br.address && (!br.lat || !br.lng)) throw httpError(400, `${br.name}: add the map coordinates (lat, lng).`);
     for (const br of next.branches) if (br.active && br.address && !br.phone) throw httpError(400, `${br.name}: add a contact phone for the Lalamove driver.`);

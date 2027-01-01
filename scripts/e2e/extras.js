@@ -383,6 +383,23 @@ const HOME = { lat: 3.2080, lng: 101.6370, text: '12 Jalan Kepong Baru, 52100 Ku
   await hook({ eventType: 'ORDER_STATUS_CHANGED', data: { order: { orderId: lx } } });
   ok((await dx()).lalamoveOrderId === ly, 'news about the old, replaced delivery is ignored');
 
+  // ---------- a shop closed for today ----------
+  const dq = async () => (await JX('/api/quote', { items: [{ productId: 'boneless-meat', qty: 1 }], fulfilment: 'delivery', location: { lat: HOME.lat, lng: HOME.lng, address: HOME.text } })).d;
+  const nearShop = (await dq()).branch?.id;
+  const copyBefore = (await A('settings.get')).d.settings;
+  await A('branch.close', { branchId: nearShop });
+  await A('settings.save', { settings: copyBefore }); // an old copy of Settings must not open it again
+  const other = await dq();
+  ok(nearShop && other.branch && other.branch.id !== nearShop && !(other.branchChoices || []).some((x) => x.id === nearShop), `a shop closed for today gets no deliveries: ${nearShop} closed, sent from ${other.branch?.id}`);
+  const pq = (await JX('/api/quote', { items: [{ productId: 'boneless-meat', qty: 1 }], fulfilment: 'pickup', pickupBranchId: nearShop })).d;
+  const midnight = Date.parse(`${new Date(Date.now() + 8 * 3600000 + 86400000).toISOString().slice(0, 10)}T00:00:00+08:00`);
+  ok(pq.pickupSlots.every((x) => Date.parse(x.at) >= midnight), 'pickup at the closed shop: only times from tomorrow');
+  await A('branch.close', { branchId: other.branch.id });
+  const cat2 = await G('/api/catalog');
+  ok(!cat2.open && /closed for today/.test(cat2.openMessage), `every shop closed for today: "${cat2.openMessage}"`);
+  await A('branch.close', { branchId: nearShop, open: true }); await A('branch.close', { branchId: other.branch.id, open: true });
+  ok((await dq()).branch?.id === nearShop, 'opened again: back to the nearest shop');
+
   // ---------- a customer changes their password ----------
   const M = async (body, tok) => { const r = await fetch(B + '/api/member', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '10.9.8.2', ...(tok ? { Authorization: 'Bearer ' + tok } : {}) }, body: JSON.stringify(body) }); return { status: r.status, d: await r.json() }; };
   const ms1 = (await M({ action: 'signup', name: 'Pw Change', phone: '0121110206', password: 'secret123' })).d.token;

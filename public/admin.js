@@ -138,6 +138,9 @@
     const paused = s.pausedUntil > Date.now();
     const on = s.acceptingOrders && !paused;
     $('#storeSwitch').checked = on; $('#storeSwitch').disabled = !isSuper();
+    $('#storeSwitch').closest('label').classList.toggle('hidden', !isSuper()); // staff close their own shop instead (below)
+    const shops = s.branches || []; const shut = shops.filter((x) => x.closedUntil);
+    const allShut = s.acceptingOrders && !paused && shops.length > 0 && shut.length === shops.length;
     card.className = 'store ' + (!s.acceptingOrders ? 'off' : paused ? 'paused' : s.open ? 'open' : 'off');
     let title, sub;
     if (!s.acceptingOrders) { title = 'Online ordering is OFF'; sub = 'Customers can browse but cannot order. Turn the switch on to take orders.'; }
@@ -145,11 +148,18 @@
     else if (s.open) { title = 'Open for online orders today'; sub = s.message; }
     else if (s.preorder) { title = 'Closed now · taking orders ahead'; sub = `${s.message} New orders are prepared when the shop opens.`; }
     else { title = 'Closed now'; sub = s.message; }
+    if (allShut && !isSuper()) { title = `${shut.map((x) => x.name).join(', ')} closed for today`; sub = 'No new orders for your shop until tomorrow. Tap "Open again" if you are back.'; }
+    else if (shut.length && isSuper()) sub += ` · Closed for today: ${shut.map((x) => x.name).join(', ')}.`;
+    if (allShut) card.className = 'store off';
     $('#storeTitle').textContent = title; $('#storeSub').textContent = sub;
-    $('#pauseBtns').innerHTML = !isSuper() ? (me?.branchNames?.length ? `<span class="tag t-pay">${esc(me.branchNames.join(', '))} orders</span>` : '')
-      : paused ? '<button class="btn go" type="button" data-resume>Resume now</button>'
-      : s.acceptingOrders ? '<span class="muted" style="align-self:center">Busy? Pause:</span><button class="btn sm" type="button" data-pause="30">30 min</button><button class="btn sm" type="button" data-pause="60">1 hour</button><button class="btn sm" type="button" data-pause="today">Rest of today</button>' : '';
-    const ts = $('#topStatus'); ts.textContent = !s.acceptingOrders ? 'Off' : paused ? 'Paused' : s.open ? 'Open' : s.preorder ? 'Pre-orders' : 'Closed'; ts.className = 'tag ' + (on && s.open ? 't-done' : paused ? 't-prep' : 't-bad');
+    const shopBtns = shops.map((x) => x.closedUntil
+      ? `<button class="btn go sm" type="button" data-shop-open="${esc(x.id)}">Open ${esc(x.name)} again</button>`
+      : `<button class="btn red sm" type="button" data-shop-close="${esc(x.id)}" data-name="${esc(x.name)}">Close ${esc(x.name)} for today</button>`).join('');
+    $('#pauseBtns').innerHTML = !isSuper() ? shopBtns
+      : (paused ? '<button class="btn go" type="button" data-resume>Resume now</button>'
+      : s.acceptingOrders ? '<span class="muted" style="align-self:center">Busy? Pause:</span><button class="btn sm" type="button" data-pause="30">30 min</button><button class="btn sm" type="button" data-pause="60">1 hour</button><button class="btn sm" type="button" data-pause="today">Rest of today</button>' : '')
+        + (s.acceptingOrders && shops.length > 1 ? `<div style="flex-basis:100%;display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">${shopBtns}</div>` : '');
+    const ts = $('#topStatus'); ts.textContent = !s.acceptingOrders ? 'Off' : paused ? 'Paused' : allShut ? 'Closed' : s.open ? 'Open' : s.preorder ? 'Pre-orders' : 'Closed'; ts.className = 'tag ' + (on && s.open && !allShut ? 't-done' : paused ? 't-prep' : 't-bad');
   }
   $('#storeSwitch').addEventListener('change', async (e) => {
     const want = e.target.checked;
@@ -158,6 +168,14 @@
   });
   $('#pauseBtns').addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b) return;
+    const shop = b.dataset.shopClose || b.dataset.shopOpen;
+    if (shop) {
+      if (b.dataset.shopClose && !confirm(`Close ${b.dataset.name} for the rest of today? It takes no new orders until tomorrow.`)) return;
+      return busy(b, async () => {
+        home = { ...home, ...(await api('branch.close', { branchId: shop, open: !!b.dataset.shopOpen })) }; renderStore(); renderTiles(); renderBoard();
+        toast(b.dataset.shopOpen ? 'Taking orders again' : 'Closed for today');
+      });
+    }
     busy(b, async () => {
       const d = b.hasAttribute('data-resume') ? await api('store.setOpen', { open: true }) : await api('store.pause', { minutes: b.dataset.pause === 'today' ? 'today' : Number(b.dataset.pause) });
       home = { ...home, ...d }; renderStore(); renderTiles(); renderBoard();
